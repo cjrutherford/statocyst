@@ -563,10 +563,16 @@ export class PodcastService {
   }
 
   private async refreshIds(ids: readonly string[]): Promise<void> {
-    const feeds = (
-      await Promise.all(ids.map((id) => this.database.getPodcastFeed(id)))
-    ).filter((feed): feed is StoredPodcastFeed => feed !== null);
-    await this.refreshMany(feeds, null);
+    try {
+      const feeds = (
+        await Promise.all(ids.map((id) => this.database.getPodcastFeed(id)))
+      ).filter((feed): feed is StoredPodcastFeed => feed !== null);
+      await this.refreshMany(feeds, null);
+    } catch (error) {
+      this.options.logger.warn('podcast.refresh.failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private async refreshOne(

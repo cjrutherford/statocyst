@@ -290,4 +290,21 @@ describe('two-context playback', () => {
     expect(first?.completed).toBe(true);
     expect(harness.service.getSnapshot('podcast').track?.title).toBe('Episode Two');
   });
+
+  it('advances exactly once when ended fires twice', async () => {
+    const harness = await setup();
+    await harness.service.command(
+      {
+        type: 'play',
+        trackId: harness.episodeOneMediaId,
+        contextTrackIds: [harness.episodeOneMediaId, harness.episodeTwoMediaId],
+      },
+      'podcast',
+    );
+    const playing = engine(harness);
+    playing.ended();
+    playing.ended();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(harness.service.getSnapshot('podcast').track?.title).toBe('Episode Two');
+  });
 });

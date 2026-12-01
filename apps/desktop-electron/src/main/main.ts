@@ -1,5 +1,5 @@
 import './schemes';
-import { app, BrowserWindow, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import type { StoredTrack } from '@statocyst/persistence';
 import { decideQuality } from '@statocyst/playback-core';
 import { CHANNELS } from '@statocyst/contracts';
 import { checkHttpUrl } from '@statocyst/podcast-core';
+import { isAppNavigation } from './navigation';
 import { registerIpc, type IpcContext } from './ipc';
 import { JellyfinService } from './jellyfin-service';
 import { SafeStorageTokenCodec } from './credential-store';
@@ -43,7 +44,9 @@ const downloadsDirectory = join(dataDirectory, 'downloads');
 const cacheDirectory = join(dataDirectory, 'cache');
 const logPath = join(dataDirectory, 'logs', 'statocyst.log');
 const demoDirectory = process.env['STATOCYST_DEMO_DIR'] ?? join(app.getAppPath(), 'resources/demo');
-const rendererUrl = process.env['STATOCYST_RENDERER_URL'];
+// Only honored in development; a packaged build always loads its bundled UI.
+const rendererUrl = app.isPackaged ? undefined : process.env['STATOCYST_RENDERER_URL'];
+const rendererIndexPath = join(__dirname, '../desktop/browser/index.html');
 
 let mainWindow: BrowserWindow | null = null;
 let database: StatocystDatabase | null = null;
@@ -96,12 +99,13 @@ function createWindow(): BrowserWindow {
   window.once('ready-to-show', () => window.show());
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url);
+    const checked = checkHttpUrl(url);
+    if (checked.ok) void shell.openExternal(checked.url.toString());
     return { action: 'deny' };
   });
 
   window.webContents.on('will-navigate', (event, url) => {
-    const allowed = rendererUrl ? url.startsWith(rendererUrl) : url.startsWith('file://');
+    const allowed = isAppNavigation(url, rendererUrl, rendererIndexPath);
     if (!allowed) {
       event.preventDefault();
       logger.warn('window.navigation.blocked', { url });
@@ -119,7 +123,7 @@ function createWindow(): BrowserWindow {
   if (rendererUrl) {
     void window.loadURL(rendererUrl);
   } else {
-    void window.loadFile(join(__dirname, '../desktop/browser/index.html'));
+    void window.loadFile(rendererIndexPath);
   }
 
   return window;
@@ -226,6 +230,7 @@ async function startServices(): Promise<IpcContext> {
     identity: jellyfinIdentity,
     resolveRemoteTrack: (sourceId) => jellyfin.resolveRemoteTrack(sourceId),
     resolveDirectMedia,
+    allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
   });
 
   cache = new CacheManager({
@@ -263,6 +268,7 @@ async function startServices(): Promise<IpcContext> {
   };
 
   const protocolMeter = registerProtocols({
+    allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
     lookupTrack: async (trackId, form) => {
       const track = await db.getTrack(trackId).catch(() => null);
       if (!track) return null;
@@ -407,7 +413,11 @@ if (!hasLock) {
     } catch (error) {
       logger.error('app.startup.failed', { error });
       const message = error instanceof Error ? error.message : String(error);
-      mainWindow?.webContents.send('app:fatal', message);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('app:fatal', message);
+      } else {
+        dialog.showErrorBox(`${APP_NAME} could not start`, message);
+      }
       await shutdown();
       app.exit(1);
     }

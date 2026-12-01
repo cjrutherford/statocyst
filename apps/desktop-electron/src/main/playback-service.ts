@@ -469,7 +469,7 @@ export class PlaybackService {
         break;
       }
       case 'ended': {
-        void this.handleEnded();
+        void this.handleEndedOnce();
         break;
       }
       case 'error': {
@@ -790,6 +790,27 @@ export class PlaybackService {
       .catch(() => null);
     if (!episode) return null;
     return episode.completed ? 0 : episode.resumePositionMs;
+  }
+
+  /** Entry whose end is being processed; duplicate `ended` events for it are dropped. */
+  private endingEntryKey: string | null = null;
+
+  private async handleEndedOnce(): Promise<void> {
+    const key = `${this.activeContext}:${this.token}:${currentEntry(this.queue)?.entryId ?? ''}`;
+    if (this.endingEntryKey === key) return;
+    this.endingEntryKey = key;
+    try {
+      await this.handleEnded();
+    } catch (error) {
+      this.options.logger.error('playback.ended.failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      this.sendCommand({ token: this.token, action: 'pause' });
+      this.state = 'paused';
+      this.emitState();
+    } finally {
+      this.endingEntryKey = null;
+    }
   }
 
   private async handleEnded(): Promise<void> {

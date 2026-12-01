@@ -101,6 +101,7 @@ describe('DownloadService podcast enclosures', () => {
       resolveRemoteTrack: async () => null,
       resolveDirectMedia: async (track) =>
         track.sourceKind === 'podcast' ? { url: track.path } : null,
+      allowLocalNetwork: () => true,
     });
     try {
       const result = await service.download(saved.mediaItemId);
@@ -113,6 +114,112 @@ describe('DownloadService podcast enclosures', () => {
       expect((await service.getVerifiedDownload(saved.mediaItemId))?.localPath).toBe(
         record!.localPath,
       );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await db.close();
+    }
+  });
+});
+
+async function podcastService(options: {
+  url: string;
+  allowLocal: boolean;
+  maxDownloadBytes?: number;
+}) {
+  const dir = await tempDir();
+  const db = await StatocystDatabase.open({ path: join(dir, 'statocyst.db') });
+  const feed = await db.upsertPodcastFeed({
+    feedUrl: 'https://feeds.example.com/s.xml',
+    title: 'Show',
+    feedType: 'rss',
+  });
+  const [saved] = await db.savePodcastEpisodes(feed.id, [
+    {
+      feedId: feed.id,
+      guid: 'g1',
+      title: 'Episode',
+      enclosureUrl: options.url,
+      enclosureType: 'audio/mpeg',
+    },
+  ]);
+  const downloadsDirectory = join(dir, 'downloads');
+  const service = new DownloadService({
+    database: db,
+    downloadsDirectory,
+    logger,
+    identity,
+    resolveRemoteTrack: async () => null,
+    resolveDirectMedia: async (track) =>
+      track.sourceKind === 'podcast' ? { url: track.path } : null,
+    allowLocalNetwork: () => options.allowLocal,
+    maxDownloadBytes: options.maxDownloadBytes,
+  });
+  return { service, db, id: saved.mediaItemId, downloadsDirectory };
+}
+
+describe('DownloadService redirects, SSRF and limits', () => {
+  it('follows a 302 chain to the enclosure', async () => {
+    const payload = Buffer.from('redirected-bytes');
+    const server = createServer((request, response) => {
+      if (request.url === '/track') {
+        response.writeHead(302, { Location: '/hop' }).end();
+      } else if (request.url === '/hop') {
+        response.writeHead(302, { Location: '/final.mp3' }).end();
+      } else {
+        response.writeHead(200, { 'Content-Type': 'audio/mpeg' }).end(payload);
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const { service, db, id } = await podcastService({
+      url: `http://127.0.0.1:${port}/track`,
+      allowLocal: true,
+    });
+    try {
+      const result = await service.download(id);
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      const record = await db.getDownload(id);
+      expect(await readFile(record!.localPath)).toEqual(payload);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  it('refuses private enclosure hosts unless local network is allowed', async () => {
+    const { service, db, id } = await podcastService({
+      url: 'http://127.0.0.1:9/a.mp3',
+      allowLocal: false,
+    });
+    try {
+      const result = await service.download(id);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.message).toMatch(/not allowed/);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('aborts at the byte cap and removes the temp file', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+      response.write(Buffer.alloc(4096, 1));
+      response.end(Buffer.alloc(4096, 1));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const { service, db, id, downloadsDirectory } = await podcastService({
+      url: `http://127.0.0.1:${port}/big.mp3`,
+      allowLocal: true,
+      maxDownloadBytes: 1024,
+    });
+    try {
+      const result = await service.download(id);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.message).toMatch(/limit/);
+      expect(await db.getDownload(id)).toBeNull();
+      const { readdir } = await import('node:fs/promises');
+      expect(await readdir(downloadsDirectory)).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await db.close();
@@ -192,6 +299,7 @@ describe('DownloadService podcast compression', () => {
       resolveRemoteTrack: async () => null,
       resolveDirectMedia: async (track) =>
         track.sourceKind === 'podcast' ? { url: track.path } : null,
+      allowLocalNetwork: () => true,
     });
     try {
       const result = await service.download(saved.mediaItemId, undefined, 'audio-only');

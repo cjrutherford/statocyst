@@ -17,6 +17,18 @@ import type {
 import { fail, ok } from '@statocyst/contracts';
 import type { StatocystDatabase, StoredDownload, StoredTrack } from '@statocyst/persistence';
 import type { Logger } from './logger';
+import {
+  createPublicUrlGuard,
+  fetchFollowingRedirects,
+  RemoteFetchError,
+  remoteAuthorization,
+  type UrlGuard,
+} from './remote-fetch';
+
+/** Upper bound for a single download; larger responses are aborted. */
+export const MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024 * 1024;
+/** Abort when no bytes arrive for this long. */
+export const DOWNLOAD_STALL_TIMEOUT_MS = 60_000;
 
 export interface RemoteDownloadSource {
   url: string;
@@ -33,6 +45,23 @@ export interface DownloadServiceOptions {
   resolveDirectMedia?: (track: StoredTrack) => Promise<RemoteDownloadSource | null>;
   /** User-provided ffmpeg binary for podcast compression; defaults to PATH. */
   ffmpegPath?: string;
+  /** Whether podcast hosts on the local network may be downloaded. Default: blocked. */
+  allowLocalNetwork?: () => boolean;
+  lookupImpl?: typeof import('node:dns/promises').lookup;
+  fetchImpl?: typeof fetch;
+  maxDownloadBytes?: number;
+  stallTimeoutMs?: number;
+  connectTimeoutMs?: number;
+}
+
+class DownloadFetchError extends Error {
+  constructor(
+    readonly code: 'UNAUTHORIZED' | 'MEDIA_UNAVAILABLE',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DownloadFetchError';
+  }
 }
 
 function extensionFromType(value: string | null): string | null {
@@ -46,22 +75,22 @@ function extensionFromType(value: string | null): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-function remoteAuthorization(identity: ClientIdentity, token: string): string {
-  return (
-    `MediaBrowser Client="${identity.client}", Device="${identity.device}", ` +
-    `DeviceId="${identity.deviceId}", Version="${identity.version}", Token="${token}"`
-  );
-}
-
 /** A Transform that hashes and counts bytes as they stream through. */
 class HashTransform extends Transform {
   receivedBytes = 0;
   private readonly hash = createHash('sha256');
-  constructor(private readonly onChunk?: (received: number) => void) {
+  constructor(
+    private readonly onChunk?: (received: number) => void,
+    private readonly maxBytes = Number.POSITIVE_INFINITY,
+  ) {
     super();
   }
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null, data?: Buffer) => void): void {
     this.receivedBytes += chunk.length;
+    if (this.receivedBytes > this.maxBytes) {
+      callback(new Error(`The download exceeds the ${this.maxBytes} byte limit`));
+      return;
+    }
     this.hash.update(chunk);
     this.onChunk?.(this.receivedBytes);
     callback(null, chunk);
@@ -107,39 +136,26 @@ export class DownloadService {
     try {
       const remote = selection.transcode ? null : await this.resolveRemote(track, selection.url);
       if (selection.transcode) {
-        await this.fetchToFile(trackId, selection.url, sourcePath, onProgress);
+        const source = await this.resolveRemote(
+          { path: selection.url, sourceKind: 'podcast' } as StoredTrack,
+          selection.url,
+        );
+        if (!source) throw new Error('The source URL is not allowed');
+        await this.fetchToFile(trackId, source, true, sourcePath, onProgress);
         onProgress?.({ trackId, receivedBytes: 0, totalBytes: null, done: false, error: null });
         await this.transcode(sourcePath, tmpPath, variant);
         await rm(sourcePath, { force: true }).catch(() => undefined);
         const digest = await this.hashFile(tmpPath);
         await this.finishDownload(trackId, finalPath, tmpPath, digest, selection.container);
       } else if (remote) {
-        let response: Response;
-        try {
-          response = await fetch(remote.url, {
-            headers: remote.headers,
-            redirect: 'manual',
-          });
-        } catch {
-          return fail('MEDIA_UNAVAILABLE', 'The source did not respond');
-        }
-        if (!response.ok || !response.body) {
-          if (response.status === 401 || response.status === 403) {
-            return fail('UNAUTHORIZED', 'The stored session was rejected');
-          }
-          return fail('MEDIA_UNAVAILABLE', `The source returned HTTP ${response.status}`);
-        }
-        const totalBytes = response.headers.get('content-length');
-        const total = totalBytes ? Number(totalBytes) : null;
-        const transform = new HashTransform((received) =>
-          onProgress?.({ trackId, receivedBytes: received, totalBytes: total, done: false, error: null }),
+        const digest = await this.fetchToFile(
+          trackId,
+          remote,
+          track.sourceKind !== 'jellyfin',
+          tmpPath,
+          onProgress,
         );
-        await pipeline(
-          Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
-          transform,
-          createWriteStream(tmpPath),
-        );
-        await this.finishDownload(trackId, finalPath, tmpPath, transform.digest(), container);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, container);
       } else {
         // Local/demo tracks are copied verbatim.
         await copyFile(track.path, tmpPath);
@@ -158,6 +174,7 @@ export class DownloadService {
     } catch (error) {
       await rm(tmpPath, { force: true }).catch(() => undefined);
       await rm(sourcePath, { force: true }).catch(() => undefined);
+      if (error instanceof DownloadFetchError) return fail(error.code, error.message);
       const message = error instanceof Error ? error.message : String(error);
       this.options.logger.warn('download.failed', { trackId, error: message, variant });
       onProgress?.({ trackId, receivedBytes: 0, totalBytes: null, done: true, error: message });
@@ -207,33 +224,86 @@ export class DownloadService {
     };
   }
 
+  /**
+   * Streams a remote source into `target`, returning its sha256. Follows
+   * redirects (credentials are dropped cross-origin), guards non-Jellyfin
+   * hosts against private addresses, and enforces connect/stall/size limits.
+   */
   private async fetchToFile(
     trackId: string,
-    url: string,
+    remote: RemoteDownloadSource,
+    guarded: boolean,
     target: string,
     onProgress?: (progress: DownloadProgress) => void,
-  ): Promise<void> {
-    const remote = await this.resolveRemote({ path: url, sourceKind: 'podcast' } as StoredTrack, url);
-    if (!remote) throw new Error('The source URL is not allowed');
-    let response: Response;
+  ): Promise<string> {
+    const maxBytes = this.options.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES;
+    const stallMs = this.options.stallTimeoutMs ?? DOWNLOAD_STALL_TIMEOUT_MS;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(
+        () => controller.abort(new Error('The download stalled')),
+        stallMs,
+      );
+    };
+    const guard: UrlGuard | undefined = guarded
+      ? createPublicUrlGuard({
+          allowLocalNetwork: this.options.allowLocalNetwork ?? (() => false),
+          lookupImpl: this.options.lookupImpl,
+        })
+      : undefined;
     try {
-      response = await fetch(remote.url, { headers: remote.headers, redirect: 'manual' });
-    } catch {
-      throw new Error('The source did not respond');
+      let response: Response;
+      try {
+        ({ response } = await fetchFollowingRedirects(remote.url, {
+          headers: remote.headers,
+          guard,
+          signal: controller.signal,
+          fetchImpl: this.options.fetchImpl,
+          connectTimeoutMs: this.options.connectTimeoutMs,
+        }));
+      } catch (error) {
+        if (error instanceof RemoteFetchError) {
+          throw new DownloadFetchError(
+            'MEDIA_UNAVAILABLE',
+            error.code === 'BLOCKED' ? 'The source URL is not allowed' : error.message,
+          );
+        }
+        throw new DownloadFetchError('MEDIA_UNAVAILABLE', 'The source did not respond');
+      }
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => undefined);
+        if (response.status === 401 || response.status === 403) {
+          throw new DownloadFetchError('UNAUTHORIZED', 'The stored session was rejected');
+        }
+        throw new DownloadFetchError(
+          'MEDIA_UNAVAILABLE',
+          `The source returned HTTP ${response.status}`,
+        );
+      }
+      const totalBytes = response.headers.get('content-length');
+      const total = totalBytes ? Number(totalBytes) : null;
+      if (total !== null && total > maxBytes) {
+        await response.body.cancel().catch(() => undefined);
+        throw new Error(`The download exceeds the ${maxBytes} byte limit`);
+      }
+      const transform = new HashTransform((received) => {
+        arm();
+        onProgress?.({ trackId, receivedBytes: received, totalBytes: total, done: false, error: null });
+      }, maxBytes);
+      arm();
+      await pipeline(
+        Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
+        transform,
+        createWriteStream(target),
+        { signal: controller.signal },
+      );
+      return transform.digest();
+    } finally {
+      if (timer) clearTimeout(timer);
+      controller.abort();
     }
-    if (!response.ok || !response.body) {
-      throw new Error(`The source returned HTTP ${response.status}`);
-    }
-    const totalBytes = response.headers.get('content-length');
-    const total = totalBytes ? Number(totalBytes) : null;
-    const transform = new HashTransform((received) =>
-      onProgress?.({ trackId, receivedBytes: received, totalBytes: total, done: false, error: null }),
-    );
-    await pipeline(
-      Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
-      transform,
-      createWriteStream(target),
-    );
   }
 
   private async transcode(
