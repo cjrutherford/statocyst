@@ -514,7 +514,7 @@ enum CarPlayBrowse {
                 detail: "Import files or sync Jellyfin on your phone."
             )]
         }
-        return [CarPlaySection(header: "Tracks", rows: tracks.map { trackRow($0) })]
+        return [CarPlaySection(header: "Tracks", rows: tracks.prefix(rowCap).map { trackRow($0) })]
     }
 
     static func albums(tracks: [CarPlayTrack]) -> [CarPlaySection] {
@@ -627,7 +627,7 @@ enum CarPlayBrowse {
                 detail: "Download music on your phone for offline listening."
             )]
         }
-        return [CarPlaySection(header: "Downloaded", rows: downloaded.map { trackRow($0) })]
+        return [CarPlaySection(header: "Downloaded", rows: downloaded.prefix(rowCap).map { trackRow($0) })]
     }
 
     // MARK: - Detail
@@ -694,6 +694,11 @@ enum CarPlayBrowse {
             artworkTrackId: track.id
         )
     }
+
+    /// Upper bound on rows built per section. CarPlay shows far fewer (the scene delegate
+    /// truncates to `CPListTemplate.maximumItemCount`); this just avoids materialising
+    /// tens of thousands of rows for a large library.
+    static let rowCap = 500
 
     private static func emptySection(title: String, detail: String) -> CarPlaySection {
         CarPlaySection(

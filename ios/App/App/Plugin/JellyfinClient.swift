@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import Security
+import os.log
 
 struct JellyfinSession: Codable, Equatable {
     let serverId: String
@@ -8,14 +10,97 @@ struct JellyfinSession: Codable, Equatable {
     let token: String
 }
 
+/// Minimal Keychain wrapper for one generic-password string item.
+enum JellyfinKeychain {
+    private static let service = "com.hopefulaspirationsindustries.statocyst.jellyfin"
+
+    private static func query(_ account: String) -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    /// Returns (value, status). A missing item is errSecItemNotFound with a nil value.
+    static func read(_ account: String) -> (String?, OSStatus) {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        guard status == errSecSuccess, let data = out as? Data else { return (nil, status) }
+        return (String(data: data, encoding: .utf8), status)
+    }
+
+    @discardableResult
+    static func write(_ account: String, _ value: String) -> OSStatus {
+        let data = Data(value.utf8)
+        let update = SecItemUpdate(
+            query(account) as CFDictionary,
+            [kSecValueData as String: data] as CFDictionary
+        )
+        if update == errSecSuccess { return update }
+        if update != errSecItemNotFound {
+            // Unusable item: replace it.
+            SecItemDelete(query(account) as CFDictionary)
+        }
+        var add = query(account)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func delete(_ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+    }
+}
+
 enum JellyfinSessions {
     private static let SUITE_KEY = "statocyst.jellyfin_sessions"
     private static let lock = NSLock()
+    private static let log = OSLog(subsystem: "com.hopefulaspirationsindustries.statocyst", category: "JellyfinSessions")
+    private static var migrated = false
+
+    /// Reads the sessions JSON from the Keychain, first moving any legacy UserDefaults
+    /// copy in (write secure, then delete legacy). Callers hold `lock`. A Keychain failure
+    /// is logged and reads as signed out; it never crashes.
+    private static func load() -> String? {
+        migrateLegacyIfNeeded()
+        let (value, status) = JellyfinKeychain.read(SUITE_KEY)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            os_log("keychain read failed (%d); treating as signed out", log: log, type: .error, Int(status))
+        }
+        return value
+    }
+
+    private static func migrateLegacyIfNeeded() {
+        if migrated { return }
+        guard let legacy = UserDefaults.standard.string(forKey: SUITE_KEY) else {
+            migrated = true
+            return
+        }
+        let (existing, readStatus) = JellyfinKeychain.read(SUITE_KEY)
+        if readStatus != errSecSuccess && readStatus != errSecItemNotFound {
+            // Keychain unavailable right now (e.g. device locked); keep the legacy copy and retry later.
+            os_log("keychain unavailable during migration (%d)", log: log, type: .error, Int(readStatus))
+            return
+        }
+        if existing == nil && !legacy.isEmpty {
+            let status = JellyfinKeychain.write(SUITE_KEY, legacy)
+            if status != errSecSuccess {
+                os_log("keychain write failed during migration (%d); legacy kept", log: log, type: .error, Int(status))
+                return
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: SUITE_KEY)
+        migrated = true
+    }
 
     static func all() -> [JellyfinSession] {
         lock.lock()
         defer { lock.unlock() }
-        return parse(UserDefaults.standard.string(forKey: SUITE_KEY))
+        return parse(load())
     }
 
     static func any() -> Bool {
@@ -43,7 +128,7 @@ enum JellyfinSessions {
     static func save(_ session: JellyfinSession) {
         lock.lock()
         defer { lock.unlock() }
-        let current = parse(UserDefaults.standard.string(forKey: SUITE_KEY))
+        let current = parse(load())
         let trimmedTarget = session.url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let next = current.filter {
             $0.serverId != session.serverId &&
@@ -55,13 +140,14 @@ enum JellyfinSessions {
     static func remove(_ serverId: String) {
         lock.lock()
         defer { lock.unlock() }
-        let current = parse(UserDefaults.standard.string(forKey: SUITE_KEY))
+        let current = parse(load())
         write(current.filter { $0.serverId != serverId })
     }
 
     static func clear() {
         lock.lock()
         defer { lock.unlock() }
+        JellyfinKeychain.delete(SUITE_KEY)
         UserDefaults.standard.removeObject(forKey: SUITE_KEY)
     }
 
@@ -73,7 +159,10 @@ enum JellyfinSessions {
     private static func write(_ sessions: [JellyfinSession]) {
         if let data = try? JSONEncoder().encode(sessions),
            let str = String(data: data, encoding: .utf8) {
-            UserDefaults.standard.set(str, forKey: SUITE_KEY)
+            let status = JellyfinKeychain.write(SUITE_KEY, str)
+            if status != errSecSuccess {
+                os_log("keychain write failed (%d); sessions not persisted", log: log, type: .error, Int(status))
+            }
         }
     }
 

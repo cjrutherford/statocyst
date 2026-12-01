@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Security
 
 /**
  * Serves app-private audio files and authenticated Jellyfin artwork to WKWebView
@@ -15,6 +16,11 @@ final class LocalMediaServer {
     private static let lock = NSLock()
     private static var serverPort: Int = 0
     private static var listenFd: Int32 = -1
+    /// Random per-launch secret; every request must carry it as the `k` query parameter.
+    private static var secret: String = ""
+    private static let SECRET_PARAM = "k"
+    /// The only web origin allowed to read responses (Capacitor iosScheme: 'capacitor').
+    private static let ALLOWED_ORIGINS: Set<String> = ["capacitor://localhost"]
     private static let workerQueue = DispatchQueue(
         label: "com.hopefulaspirationsindustries.statocyst.media-server",
         qos: .userInitiated,
@@ -60,6 +66,15 @@ final class LocalMediaServer {
             return
         }
 
+        var raw = [UInt8](repeating: 0, count: 24)
+        guard SecRandomCopyBytes(kSecRandomDefault, raw.count, &raw) == errSecSuccess else {
+            Darwin.close(fd)
+            return
+        }
+        secret = Data(raw).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
         listenFd = fd
         serverPort = Int(UInt16(bigEndian: boundAddr.sin_port))
 
@@ -76,7 +91,7 @@ final class LocalMediaServer {
         guard let encoded = fileURL.path.addingPercentEncoding(withAllowedCharacters: allowed) else {
             return nil
         }
-        return "http://\(HOST):\(serverPort)\(PREFIX)file?path=\(encoded)"
+        return "http://\(HOST):\(serverPort)\(PREFIX)file?\(SECRET_PARAM)=\(secret)&path=\(encoded)"
     }
 
     static func artUri(itemId: String, tag: String) -> String? {
@@ -84,7 +99,7 @@ final class LocalMediaServer {
         guard serverPort > 0, JellyfinArtwork.isValidId(itemId) else { return nil }
         let safeTag = JellyfinArtwork.isValidTag(tag) ? tag : ""
         let suffix = safeTag.isEmpty ? "" : "&tag=\(safeTag)"
-        return "http://\(HOST):\(serverPort)\(PREFIX)art?id=\(itemId)\(suffix)"
+        return "http://\(HOST):\(serverPort)\(PREFIX)art?\(SECRET_PARAM)=\(secret)&id=\(itemId)\(suffix)"
     }
 
     private static func acceptLoop(fd: Int32) {
@@ -148,6 +163,12 @@ final class LocalMediaServer {
             return queryItems.first(where: { $0.name == name })?.value
         }
 
+        guard secretMatches(queryValue(SECRET_PARAM)) else {
+            writeText(fd: fd, status: 403, reason: "Forbidden", body: "Forbidden")
+            return
+        }
+        let origin = allowedOrigin(headers["origin"])
+
         if path == "\(PREFIX)art" {
             let id = queryValue("id") ?? ""
             let tag = queryValue("tag") ?? ""
@@ -159,7 +180,7 @@ final class LocalMediaServer {
                 writeText(fd: fd, status: 404, reason: "Not Found", body: "No artwork")
                 return
             }
-            sendImage(fd: fd, imageURL: imageURL, head: isHead)
+            sendImage(fd: fd, imageURL: imageURL, head: isHead, origin: origin)
             return
         }
 
@@ -172,7 +193,8 @@ final class LocalMediaServer {
             return
         }
 
-        let fileURL = URL(fileURLWithPath: rawPath).standardizedFileURL
+        // Resolve symlinks first so a link inside a media root cannot point outside it.
+        let fileURL = URL(fileURLWithPath: rawPath).standardizedFileURL.resolvingSymlinksInPath()
         guard insideMediaRoots(fileURL) else {
             writeText(fd: fd, status: 403, reason: "Forbidden", body: "Forbidden")
             return
@@ -184,10 +206,10 @@ final class LocalMediaServer {
             return
         }
 
-        serveFile(fd: fd, fileURL: fileURL, headers: headers, head: isHead)
+        serveFile(fd: fd, fileURL: fileURL, headers: headers, head: isHead, origin: origin)
     }
 
-    private static func sendImage(fd: Int32, imageURL: URL, head: Bool) {
+    private static func sendImage(fd: Int32, imageURL: URL, head: Bool, origin: String?) {
         guard let data = try? Data(contentsOf: imageURL), !data.isEmpty else {
             writeText(fd: fd, status: 404, reason: "Not Found", body: "No artwork")
             return
@@ -197,7 +219,7 @@ final class LocalMediaServer {
             + "Content-Type: \(mime)\r\n"
             + "Content-Length: \(data.count)\r\n"
             + "Cache-Control: private, max-age=86400\r\n"
-            + "Access-Control-Allow-Origin: *\r\n"
+            + corsHeaders(origin)
             + "Connection: close\r\n\r\n"
         writeAll(fd: fd, data: Data(header.utf8))
         if !head {
@@ -205,7 +227,7 @@ final class LocalMediaServer {
         }
     }
 
-    private static func serveFile(fd: Int32, fileURL: URL, headers: [String: String], head: Bool) {
+    private static func serveFile(fd: Int32, fileURL: URL, headers: [String: String], head: Bool, origin: String?) {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
               let length = attrs[.size] as? Int64 else {
             writeText(fd: fd, status: 404, reason: "Not Found", body: "Not found")
@@ -251,7 +273,7 @@ final class LocalMediaServer {
         responseHeader += "Content-Length: \(contentLength)\r\n"
         responseHeader += "Accept-Ranges: bytes\r\n"
         responseHeader += "Cache-Control: no-store\r\n"
-        responseHeader += "Access-Control-Allow-Origin: *\r\n"
+        responseHeader += corsHeaders(origin)
         responseHeader += "Connection: close\r\n"
         if partial {
             responseHeader += "Content-Range: bytes \(start)-\(end)/\(length)\r\n"
@@ -275,12 +297,32 @@ final class LocalMediaServer {
         }
     }
 
+    private static func secretMatches(_ presented: String?) -> Bool {
+        guard let presented = presented, !secret.isEmpty else { return false }
+        let a = Array(presented.utf8)
+        let b = Array(secret.utf8)
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count { diff |= a[i] ^ b[i] }
+        return diff == 0
+    }
+
+    private static func allowedOrigin(_ origin: String?) -> String? {
+        guard let origin = origin, ALLOWED_ORIGINS.contains(origin) else { return nil }
+        return origin
+    }
+
+    private static func corsHeaders(_ origin: String?) -> String {
+        guard let origin = origin else { return "" }
+        return "Access-Control-Allow-Origin: \(origin)\r\nVary: Origin\r\n"
+    }
+
     private static func insideMediaRoots(_ fileURL: URL) -> Bool {
-        let base = StatocystDatabase.appDataDirectory().standardizedFileURL.path
+        let base = StatocystDatabase.appDataDirectory().standardizedFileURL.resolvingSymlinksInPath().path
         let roots = ["downloads", "cache", "library", "podcast-art"]
-        let filePath = fileURL.standardizedFileURL.path
+        let filePath = fileURL.standardizedFileURL.resolvingSymlinksInPath().path
         for name in roots {
-            let rootPath = URL(fileURLWithPath: base).appendingPathComponent(name).standardizedFileURL.path
+            let rootPath = URL(fileURLWithPath: base).appendingPathComponent(name).standardizedFileURL.resolvingSymlinksInPath().path
             if filePath.hasPrefix(rootPath + "/") {
                 return true
             }

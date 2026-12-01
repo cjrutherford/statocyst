@@ -23,6 +23,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 
 /**
  * Serves app-private audio files to the WebView over a loopback HTTP server.
@@ -51,6 +53,11 @@ public final class LocalMediaServer {
     private static int port;
     private static Context appContext;
     private static ExecutorService workers;
+    /** Random per-launch secret every request must carry as the {@code k} query parameter. */
+    private static String secret;
+    private static final String SECRET_PARAM = "k";
+    /** The only web origins allowed to read responses (Capacitor WebView, androidScheme https). */
+    private static final String[] ALLOWED_ORIGINS = { "https://localhost", "http://localhost" };
 
     private LocalMediaServer() {}
 
@@ -61,6 +68,10 @@ public final class LocalMediaServer {
         try {
             ServerSocket socket = new ServerSocket(0, 16, InetAddress.getByName(HOST));
             serverSocket = socket;
+            byte[] raw = new byte[24];
+            new SecureRandom().nextBytes(raw);
+            secret = android.util.Base64.encodeToString(raw,
+                android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
             port = socket.getLocalPort();
             workers = Executors.newFixedThreadPool(4, runnable -> {
                 Thread thread = new Thread(runnable, "statocyst-media");
@@ -93,7 +104,7 @@ public final class LocalMediaServer {
     public static String localUri(Context context, File file) {
         start(context);
         if (port <= 0) return null;
-        return "http://" + HOST + ":" + port + PREFIX + "file?path="
+        return "http://" + HOST + ":" + port + PREFIX + "file?" + SECRET_PARAM + "=" + secret + "&path="
             + Uri.encode(file.getAbsolutePath());
     }
 
@@ -102,7 +113,7 @@ public final class LocalMediaServer {
         start(context);
         if (port <= 0 || !JellyfinArtwork.INSTANCE.isValidId(itemId)) return null;
         String safeTag = JellyfinArtwork.INSTANCE.isValidTag(tag) ? tag : "";
-        return "http://" + HOST + ":" + port + PREFIX + "art?id=" + itemId
+        return "http://" + HOST + ":" + port + PREFIX + "art?" + SECRET_PARAM + "=" + secret + "&id=" + itemId
             + (safeTag.isEmpty() ? "" : "&tag=" + safeTag);
     }
 
@@ -126,6 +137,7 @@ public final class LocalMediaServer {
         if (port <= 0) return null;
         Uri.Builder b = new Uri.Builder().scheme("http").encodedAuthority(HOST + ":" + port)
             .appendEncodedPath(PREFIX.substring(1) + "ext");
+        b.appendQueryParameter(SECRET_PARAM, secret);
         if (album == null) b.appendQueryParameter("name", artist);
         else b.appendQueryParameter("artist", artist).appendQueryParameter("album", album);
         if (itemId != null && JellyfinArtwork.INSTANCE.isValidId(itemId)) {
@@ -136,7 +148,7 @@ public final class LocalMediaServer {
         return b.build().toString();
     }
 
-    private static void serveExternalArt(Socket socket, Uri url, boolean head) throws IOException {
+    private static void serveExternalArt(Socket socket, Uri url, boolean head, String origin) throws IOException {
         String name = url.getQueryParameter("name");
         String artist = url.getQueryParameter("artist");
         String album = url.getQueryParameter("album");
@@ -158,21 +170,25 @@ public final class LocalMediaServer {
         if (image == null) {
             String local = url.getQueryParameter("local");
             if (local != null) {
-                File candidate = new File(local);
-                String path = candidate.getAbsolutePath();
-                String files = appContext.getFilesDir().getAbsolutePath() + File.separator;
-                String cache = appContext.getCacheDir().getAbsolutePath() + File.separator;
-                if (candidate.isFile() && (path.startsWith(files) || path.startsWith(cache))) image = candidate;
+                try {
+                    File candidate = new File(local).getCanonicalFile();
+                    if (candidate.isFile()
+                        && (isWithin(appContext.getFilesDir(), candidate) || isWithin(appContext.getCacheDir(), candidate))) {
+                        image = candidate;
+                    }
+                } catch (IOException ignored) {
+                    // Unresolvable path: treated as no local artwork.
+                }
             }
         }
         if (image == null) {
             writeText(socket, 404, "Not Found", "No artwork");
             return;
         }
-        sendImage(socket, image, head);
+        sendImage(socket, image, head, origin);
     }
 
-    private static void serveArtwork(Socket socket, Uri url, boolean head) throws IOException {
+    private static void serveArtwork(Socket socket, Uri url, boolean head, String origin) throws IOException {
         String id = url.getQueryParameter("id");
         String tag = url.getQueryParameter("tag");
         if (tag == null) tag = "";
@@ -185,10 +201,10 @@ public final class LocalMediaServer {
             writeText(socket, 404, "Not Found", "No artwork");
             return;
         }
-        sendImage(socket, image, head);
+        sendImage(socket, image, head, origin);
     }
 
-    private static void sendImage(Socket socket, File image, boolean head) throws IOException {
+    private static void sendImage(Socket socket, File image, boolean head, String origin) throws IOException {
         byte[] head16 = new byte[16];
         try (java.io.FileInputStream in = new java.io.FileInputStream(image)) {
             in.read(head16);
@@ -200,7 +216,7 @@ public final class LocalMediaServer {
             + "Content-Type: " + mime + "\r\n"
             + "Content-Length: " + length + "\r\n"
             + "Cache-Control: private, max-age=86400\r\n"
-            + "Access-Control-Allow-Origin: *\r\n"
+            + corsHeaders(origin)
             + "Connection: close\r\n\r\n";
         OutputStream output = socket.getOutputStream();
         output.write(header.getBytes(StandardCharsets.ISO_8859_1));
@@ -243,13 +259,17 @@ public final class LocalMediaServer {
             }
 
             Uri url = Uri.parse(target);
+            if (!secretMatches(url.getQueryParameter(SECRET_PARAM))) {
+                writeText(socket, 403, "Forbidden", "Forbidden");
+                return;
+            }
             String path = url.getPath();
             if (path != null && path.equals(PREFIX + "ext")) {
-                serveExternalArt(socket, url, "HEAD".equals(method));
+                serveExternalArt(socket, url, "HEAD".equals(method), allowedOrigin(headers.get("origin")));
                 return;
             }
             if (path != null && path.equals(PREFIX + "art")) {
-                serveArtwork(socket, url, "HEAD".equals(method));
+                serveArtwork(socket, url, "HEAD".equals(method), allowedOrigin(headers.get("origin")));
                 return;
             }
             if (path == null || !path.startsWith(PREFIX) || !path.endsWith("/file")) {
@@ -278,7 +298,7 @@ public final class LocalMediaServer {
                 return;
             }
 
-            serve(socket, file, headers, "HEAD".equals(method));
+            serve(socket, file, headers, "HEAD".equals(method), allowedOrigin(headers.get("origin")));
         } catch (java.net.SocketException closed) {
             // The player abandons a request whenever it seeks or buffers ahead;
             // that is normal, so it must not look like a failure in the log.
@@ -292,7 +312,8 @@ public final class LocalMediaServer {
         Socket socket,
         File file,
         Map<String, String> headers,
-        boolean head
+        boolean head,
+        String origin
     ) throws IOException {
         long length = file.length();
         long start = 0L;
@@ -335,8 +356,7 @@ public final class LocalMediaServer {
         headBuffer.append("Content-Length: ").append(contentLength).append("\r\n");
         headBuffer.append("Accept-Ranges: bytes\r\n");
         headBuffer.append("Cache-Control: no-store\r\n");
-        headBuffer.append("Access-Control-Allow-Origin: *\r\n");
-        headBuffer.append("Access-Control-Allow-Private-Network: true\r\n");
+        headBuffer.append(corsHeaders(origin));
         headBuffer.append("Connection: close\r\n");
         if (partial) {
             headBuffer.append("Content-Range: bytes ")
@@ -391,6 +411,43 @@ public final class LocalMediaServer {
         output.flush();
     }
 
+    /** Constant-time check of the per-launch secret. */
+    private static boolean secretMatches(String presented) {
+        String expected = secret;
+        if (expected == null || presented == null) return false;
+        return MessageDigest.isEqual(
+            presented.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The request Origin when it is the app WebView, else null (no CORS grant). */
+    static String allowedOrigin(String origin) {
+        if (origin == null) return null;
+        for (String allowed : ALLOWED_ORIGINS) {
+            if (allowed.equals(origin)) return origin;
+        }
+        return null;
+    }
+
+    private static String corsHeaders(String origin) {
+        if (origin == null) return "";
+        return "Access-Control-Allow-Origin: " + origin + "\r\n"
+            + "Vary: Origin\r\n"
+            + "Access-Control-Allow-Private-Network: true\r\n";
+    }
+
+    /** True when canonical [file] is strictly inside canonical [root]: separator-terminated prefix, never a sibling like files2. */
+    static boolean isWithin(File root, File file) {
+        try {
+            return isWithinPath(root.getCanonicalPath(), file.getCanonicalPath());
+        } catch (IOException error) {
+            return false;
+        }
+    }
+
+    static boolean isWithinPath(String rootPath, String filePath) {
+        return filePath.startsWith(rootPath.endsWith(File.separator) ? rootPath : rootPath + File.separator);
+    }
+
     private static boolean insideMediaRoots(File file) {
         if (appContext == null) return false;
         String[] roots = { "downloads", "cache", "library", "podcast-art" };
@@ -399,7 +456,7 @@ public final class LocalMediaServer {
             File root = new File(base, name);
             try {
                 String rootPath = root.getCanonicalPath();
-                if (file.getAbsolutePath().startsWith(rootPath + File.separator)) return true;
+                if (isWithinPath(rootPath, file.getCanonicalPath())) return true;
             } catch (IOException ignored) {
                 // Unresolvable root: keep checking the others.
             }

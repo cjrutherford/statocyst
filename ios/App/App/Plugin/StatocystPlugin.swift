@@ -37,6 +37,12 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         CAPPluginMethod(name: "startPictureInPicture", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopPictureInPicture", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getVideoCapabilities", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "attachVideoSurface", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateVideoSurface", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "detachVideoSurface", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "enterPictureInPicture", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setDownloadPolicy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "networkOnline", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dbCount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "downloadTrack", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enqueueDownloads", returnType: CAPPluginReturnPromise),
@@ -56,6 +62,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         CAPPluginMethod(name: "importPaths", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelImport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listSessions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeServerData", returnType: CAPPluginReturnPromise),
@@ -450,6 +457,42 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
     /// WebView cannot hand a UIView to the native side. No second player is created.
     @objc func attachVideo(_ call: CAPPluginCall) {
         presentVideo(call)
+    }
+
+    // Android-named aliases used by the web layer. iOS presents a native full-screen
+    // video surface, so the bounds argument is ignored.
+    @objc func attachVideoSurface(_ call: CAPPluginCall) {
+        presentVideo(call)
+    }
+
+    /// The native surface is not inline, so there is nothing to reposition; resolve with
+    /// the current presentation and never re-present on scroll/resize.
+    @objc func updateVideoSurface(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            call.resolve(["presentation": self.playback.requestedPresentation()])
+        }
+    }
+
+    @objc func detachVideoSurface(_ call: CAPPluginCall) {
+        detachVideo(call)
+    }
+
+    /// Android shape: `entered` plus `supported` and an optional `reason`.
+    @objc func enterPictureInPicture(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let supported = self.playback.pictureInPictureSupported()
+            let started = supported && self.playback.startPictureInPicture()
+            let reason: Any = !supported
+                ? "This device does not support picture-in-picture"
+                : (started ? NSNull() : "Picture-in-picture could not be started")
+            call.resolve([
+                "entered": started,
+                "supported": supported,
+                "reason": reason
+            ])
+        }
     }
 
     @objc func hideVideo(_ call: CAPPluginCall) {
@@ -848,10 +891,39 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
             call.reject("trackIds required")
             return
         }
+        let wifiOnly = call.getBool("wifiOnly") ?? DownloadNetworkPolicy.shared.wifiOnly
+        let quota = int64Param(call, "quotaBytes") ?? DownloadNetworkPolicy.shared.quotaBytes
+        DownloadNetworkPolicy.shared.setPolicy(wifiOnly: wifiOnly, quotaBytes: quota)
+        if quota > 0 {
+            // Same admission rule as Android: pinned bytes plus this request must fit the quota.
+            let requested = requests.reduce(Int64(0)) { sum, request in
+                sum + max(0, self.db.getMediaItemById(request.trackId)?.sizeBytes ?? 0)
+            }
+            let pinned = self.downloads.stats().totalBytes
+            if requested > 0 && pinned + requested > quota {
+                call.reject(
+                    "These downloads would use \(ByteCountFormatter.string(fromByteCount: pinned + requested, countStyle: .file)), over the \(ByteCountFormatter.string(fromByteCount: quota, countStyle: .file)) offline limit. Remove something or raise the limit in Settings.",
+                    "DOWNLOAD_POLICY"
+                )
+                return
+            }
+        }
         let added = DownloadCenter.shared.enqueue(requests)
         var res = queueSnapshotDict(DownloadCenter.shared.snapshot())
         res["added"] = added
         call.resolve(res)
+    }
+
+    /// Applies the Wi-Fi/quota policy to a queue that is already waiting.
+    @objc func setDownloadPolicy(_ call: CAPPluginCall) {
+        let wifiOnly = call.getBool("wifiOnly") ?? true
+        let quota = int64Param(call, "quotaBytes") ?? 0
+        DownloadNetworkPolicy.shared.setPolicy(wifiOnly: wifiOnly, quotaBytes: quota)
+        call.resolve()
+    }
+
+    @objc func networkOnline(_ call: CAPPluginCall) {
+        call.resolve(["online": DownloadNetworkPolicy.shared.isOnline])
     }
 
     @objc func cancelDownloads(_ call: CAPPluginCall) {
@@ -1078,6 +1150,19 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         call.resolve()
     }
 
+    /// Lists stored sessions without their tokens: {sessions: [{serverId, url, userId, hasToken}]}.
+    @objc func listSessions(_ call: CAPPluginCall) {
+        let sessions: [[String: Any]] = JellyfinSessions.all().map { session in
+            [
+                "serverId": session.serverId,
+                "url": session.url,
+                "userId": session.userId,
+                "hasToken": !session.token.isEmpty,
+            ]
+        }
+        call.resolve(["sessions": sessions])
+    }
+
     @objc func removeSession(_ call: CAPPluginCall) {
         if let serverId = call.getString("serverId"), !serverId.isEmpty {
             JellyfinSessions.remove(serverId)
@@ -1166,10 +1251,12 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
 
     @objc func syncCatalog(_ call: CAPPluginCall) {
         let url = call.getString("url") ?? ""
-        let userId = call.getString("userId") ?? ""
-        let token = call.getString("token") ?? ""
         let rawServerId = call.getString("serverId") ?? ""
         let serverId = rawServerId.isEmpty ? url : rawServerId
+        // The renderer no longer holds the token; fall back to the stored session.
+        let stored = JellyfinSessions.get(serverId)
+        let userId = (call.getString("userId") ?? "").isEmpty ? (stored?.userId ?? "") : (call.getString("userId") ?? "")
+        let token = (call.getString("token") ?? "").isEmpty ? (stored?.token ?? "") : (call.getString("token") ?? "")
         let rawServerName = (call.getString("serverName") ?? "").trimmingCharacters(in: .whitespaces)
         let serverName = rawServerName.isEmpty ? "Jellyfin" : rawServerName
         guard !url.isEmpty, !userId.isEmpty, !token.isEmpty else {
@@ -1230,13 +1317,14 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
     }
 
     @objc func validateSession(_ call: CAPPluginCall) {
-        let url = call.getString("url") ?? ""
-        let token = call.getString("token") ?? ""
+        let serverId = call.getString("serverId") ?? ""
+        let stored = JellyfinSessions.get(serverId)
+        let url = (call.getString("url") ?? "").isEmpty ? (stored?.url ?? "") : (call.getString("url") ?? "")
+        let token = (call.getString("token") ?? "").isEmpty ? (stored?.token ?? "") : (call.getString("token") ?? "")
         guard !url.isEmpty, !token.isEmpty else {
             call.reject("url and token required")
             return
         }
-        let serverId = call.getString("serverId") ?? ""
         let explicitItemId = call.getString("itemId")
 
         ioQueue.async { [weak self] in

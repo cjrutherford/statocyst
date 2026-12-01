@@ -1,6 +1,8 @@
 import Foundation
 import AVFoundation
 import CryptoKit
+import Network
+import os.log
 
 struct DownloadCancelledError: Error {}
 
@@ -119,8 +121,11 @@ enum DownloadStore {
             UserDefaults.standard.removeObject(forKey: pendingKey)
             return
         }
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        UserDefaults.standard.set(data, forKey: pendingKey)
+        do {
+            UserDefaults.standard.set(try JSONEncoder().encode(entries), forKey: pendingKey)
+        } catch {
+            os_log("pending download queue failed to encode (%{public}@)", log: log, type: .error, String(describing: error))
+        }
     }
 
     static func clearPending() {
@@ -159,20 +164,32 @@ enum DownloadStore {
         UserDefaults.standard.removeObject(forKey: resumeKey)
     }
 
+    static let corruptPendingKey = "statocyst.downloads.pending.v1.corrupt"
+    private static let log = OSLog(subsystem: "com.hopefulaspirationsindustries.statocyst", category: "DownloadStore")
+
     private static func loadPendingLocked() -> [PendingEntry] {
-        guard let data = UserDefaults.standard.data(forKey: pendingKey),
-              let entries = try? JSONDecoder().decode([PendingEntry].self, from: data) else {
+        guard let data = UserDefaults.standard.data(forKey: pendingKey) else { return [] }
+        do {
+            return try JSONDecoder().decode([PendingEntry].self, from: data)
+        } catch {
+            // Keep the unreadable blob aside for diagnosis instead of letting the next
+            // save silently overwrite it, and start from an empty queue.
+            os_log("pending download queue failed to decode (%{public}@); preserving %d bytes under %{public}@",
+                   log: log, type: .error, String(describing: error), data.count, corruptPendingKey)
+            UserDefaults.standard.set(data, forKey: corruptPendingKey)
+            UserDefaults.standard.removeObject(forKey: pendingKey)
             return []
         }
-        return entries
     }
 
     private static func loadResumeMapLocked() -> [String: Data] {
-        guard let data = UserDefaults.standard.data(forKey: resumeKey),
-              let map = try? JSONDecoder().decode([String: Data].self, from: data) else {
+        guard let data = UserDefaults.standard.data(forKey: resumeKey) else { return [:] }
+        do {
+            return try JSONDecoder().decode([String: Data].self, from: data)
+        } catch {
+            os_log("resume-data map failed to decode (%{public}@); dropping it", log: log, type: .error, String(describing: error))
             return [:]
         }
-        return map
     }
 
     private static func writeResumeMapLocked(_ map: [String: Data]) {
@@ -181,6 +198,95 @@ enum DownloadStore {
         } else if let data = try? JSONEncoder().encode(map) {
             UserDefaults.standard.set(data, forKey: resumeKey)
         }
+    }
+}
+
+/**
+ * Wi-Fi-only and offline-quota policy for downloads, mirroring Android's DownloadCenter.
+ * `NWPathMonitor` tracks reachability and whether the link is expensive (cellular or
+ * personal hotspot); queued work waits instead of spending a metered connection.
+ */
+final class DownloadNetworkPolicy {
+    static let shared = DownloadNetworkPolicy()
+    private static let wifiOnlyKey = "statocyst.downloads.wifiOnly"
+    private static let quotaKey = "statocyst.downloads.quotaBytes"
+
+    private let monitor = NWPathMonitor()
+    private let monitorQueue = DispatchQueue(label: "com.hopefulaspirationsindustries.statocyst.netpath")
+    private let condition = NSCondition()
+    private var path: NWPath?
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] newPath in
+            guard let self = self else { return }
+            self.condition.lock()
+            self.path = newPath
+            self.condition.broadcast()
+            self.condition.unlock()
+        }
+        monitor.start(queue: monitorQueue)
+    }
+
+    var wifiOnly: Bool {
+        if UserDefaults.standard.object(forKey: Self.wifiOnlyKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: Self.wifiOnlyKey)
+    }
+
+    var quotaBytes: Int64 {
+        return (UserDefaults.standard.object(forKey: Self.quotaKey) as? NSNumber)?.int64Value ?? 0
+    }
+
+    func setPolicy(wifiOnly: Bool, quotaBytes: Int64) {
+        UserDefaults.standard.set(wifiOnly, forKey: Self.wifiOnlyKey)
+        UserDefaults.standard.set(NSNumber(value: quotaBytes), forKey: Self.quotaKey)
+        condition.lock()
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    /// Unknown (monitor not yet reported) counts as online, like Android without a ConnectivityManager.
+    var isOnline: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard let path = path else { return true }
+        return path.status == .satisfied
+    }
+
+    /// Expensive or cellular. Unknown is treated as not metered until the monitor reports.
+    var isMetered: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard let path = path else { return false }
+        return path.isExpensive || path.usesInterfaceType(.cellular)
+    }
+
+    var blockedByWifi: Bool { return wifiOnly && isMetered }
+
+    /// Why downloads cannot start right now, or nil when they may.
+    var blockReason: String? {
+        if !isOnline { return "Waiting for network" }
+        if blockedByWifi { return "Waiting for Wi-Fi" }
+        return nil
+    }
+
+    /**
+     * Blocks the calling worker until downloads are allowed, calling `onWaiting` once
+     * with the reason. Throws `DownloadCancelledError` if the row is cancelled meanwhile.
+     */
+    func waitUntilAllowed(isCancelled: () -> Bool, onWaiting: (String) -> Void) throws {
+        var announced = false
+        while let reason = blockReason {
+            if isCancelled() { throw DownloadCancelledError() }
+            if !announced {
+                announced = true
+                onWaiting(reason)
+            }
+            condition.lock()
+            // Wake on path/policy changes; the timeout re-checks cancellation.
+            _ = condition.wait(until: Date().addingTimeInterval(2))
+            condition.unlock()
+        }
+        if isCancelled() { throw DownloadCancelledError() }
     }
 }
 
@@ -789,6 +895,9 @@ final class BackgroundDownloadSession: NSObject {
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
         config.waitsForConnectivity = true
+        let wifiOnly = DownloadNetworkPolicy.shared.wifiOnly
+        config.allowsCellularAccess = !wifiOnly
+        config.allowsExpensiveNetworkAccess = !wifiOnly
         config.httpMaximumConnectionsPerHost = 3
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 7 * 24 * 60 * 60
@@ -852,7 +961,13 @@ final class BackgroundDownloadSession: NSObject {
             if let resumeData = storedResumeData {
                 task = session.downloadTask(withResumeData: resumeData)
             } else {
-                task = session.downloadTask(with: request)
+                // Per-request flags track the live Wi-Fi-only setting (a background session's
+                // configuration is fixed once created).
+                var policed = request
+                let wifiOnly = DownloadNetworkPolicy.shared.wifiOnly
+                policed.allowsCellularAccess = !wifiOnly
+                policed.allowsExpensiveNetworkAccess = !wifiOnly
+                task = session.downloadTask(with: policed)
             }
             task.taskDescription = trackId
 
@@ -1808,6 +1923,27 @@ final class DownloadCenter {
 
         var shouldRestart = false
         do {
+            try DownloadNetworkPolicy.shared.waitUntilAllowed(
+                isCancelled: { events.isCancelled() },
+                onWaiting: { [weak self] reason in
+                    guard let self = self else { return }
+                    self.lock.lock()
+                    if let i = self.entries.firstIndex(where: { $0.trackId == trackId }),
+                       self.entries[i].state != .done {
+                        self.entries[i].state = .waiting
+                        self.entries[i].error = reason
+                        self.persistPendingLocked(force: true)
+                    }
+                    self.lock.unlock()
+                    self.publish()
+                }
+            )
+            lock.lock()
+            if let i = entries.firstIndex(where: { $0.trackId == trackId }), entries[i].state == .waiting {
+                entries[i].state = .active
+                entries[i].error = nil
+            }
+            lock.unlock()
             let outcome = try manager.download(trackId: trackId, variant: variant, events: events)
             DownloadStore.clearResumeData(trackId: trackId)
             lock.lock()

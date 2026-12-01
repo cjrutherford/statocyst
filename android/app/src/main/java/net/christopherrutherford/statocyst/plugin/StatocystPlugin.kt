@@ -437,7 +437,7 @@ class StatocystPlugin : Plugin() {
             val isRemote = track != null && (track.sourceKind.startsWith("jellyfin") || track.sourceKind == "podcast")
             call.resolve(JSObject().put("url", url).put("local", !isRemote))
             if (isRemote && budget > 0) {
-                Thread { cache.prefetch(trackId, budget) }.start()
+                background { cache.prefetch(trackId, budget) }
             }
         }
     }
@@ -489,6 +489,8 @@ class StatocystPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        ioPool.shutdownNow()
+        prefetchPool.shutdownNow()
         DownloadCenter.queue(context).removeListener(downloadQueueListener)
         PlaybackService.favoritesListener = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -1182,12 +1184,12 @@ class StatocystPlugin : Plugin() {
         if (ids.isEmpty()) { call.resolve(); return }
         val budget = call.getLong("budgetBytes") ?: DEFAULT_CACHE_BUDGET
         // A bounded lookahead: only prefetch while there is budget headroom.
-        Thread {
+        background {
             for (id in ids.take(3)) {
                 if (cache.budget(budget) <= 0) break
                 cache.prefetch(id, budget)
             }
-        }.start()
+        }
         call.resolve()
     }
 
@@ -1316,6 +1318,22 @@ class StatocystPlugin : Plugin() {
         call.resolve()
     }
 
+    /** Lists stored sessions without their tokens: {sessions: [{serverId, url, userId, hasToken}]}. */
+    @PluginMethod
+    fun listSessions(call: PluginCall) {
+        val sessions = org.json.JSONArray()
+        for (session in JellyfinSessions.all(context)) {
+            sessions.put(
+                JSObject()
+                    .put("serverId", session.serverId)
+                    .put("url", session.url)
+                    .put("userId", session.userId)
+                    .put("hasToken", session.token.isNotEmpty()),
+            )
+        }
+        call.resolve(JSObject().put("sessions", sessions))
+    }
+
     /** Forgets one server's session; its tracks stay so the user can sign back in. */
     @PluginMethod
     fun removeSession(call: PluginCall) {
@@ -1398,9 +1416,11 @@ class StatocystPlugin : Plugin() {
     @PluginMethod
     fun syncCatalog(call: PluginCall) {
         val url = call.getString("url") ?: ""
-        val userId = call.getString("userId") ?: ""
-        val token = call.getString("token") ?: ""
         val serverId = call.getString("serverId")?.takeIf { it.isNotEmpty() } ?: url
+        // The renderer no longer holds the token; fall back to the stored session.
+        val stored = JellyfinSessions.get(context, serverId)
+        val userId = call.getString("userId")?.takeIf { it.isNotEmpty() } ?: stored?.userId ?: ""
+        val token = call.getString("token")?.takeIf { it.isNotEmpty() } ?: stored?.token ?: ""
         val serverName = call.getString("serverName")?.takeIf { it.isNotBlank() } ?: "Jellyfin"
         if (url.isEmpty() || userId.isEmpty() || token.isEmpty()) {
             call.reject("url, userId, and token required")
@@ -1528,8 +1548,10 @@ class StatocystPlugin : Plugin() {
 
     @PluginMethod
     fun validateSession(call: PluginCall) {
-        val url = call.getString("url") ?: ""
-        val token = call.getString("token") ?: ""
+        val serverId = call.getString("serverId").orEmpty()
+        val stored = JellyfinSessions.get(context, serverId)
+        val url = call.getString("url")?.takeIf { it.isNotEmpty() } ?: stored?.url ?: ""
+        val token = call.getString("token")?.takeIf { it.isNotEmpty() } ?: stored?.token ?: ""
         if (url.isEmpty() || token.isEmpty()) {
             call.reject("url and token required")
             return
@@ -1537,7 +1559,6 @@ class StatocystPlugin : Plugin() {
         io(call) {
             // Probe a track that lives on this server; another server's item would 404
             // here and wrongly mark a working session as signed out.
-            val serverId = call.getString("serverId").orEmpty()
             val itemId = call.getString("itemId")
                 ?: dao.getAll().filter { it.sourceKind == "jellyfin" }.let { remote ->
                     remote.firstOrNull { serverId.isNotEmpty() && it.serverId == serverId }
@@ -1719,17 +1740,46 @@ class StatocystPlugin : Plugin() {
             .edit().putBoolean("podcast_allow_local", value).apply()
     }
 
-    private fun io(call: PluginCall? = null, block: suspend () -> Unit) {
-        Thread {
-            try {
-                runBlocking { block() }
-            } catch (error: Exception) {
-                // A failing call must never crash the WebView thread, but it must
-                // also not leave the JS promise pending forever.
-                android.util.Log.w("StatocystPlugin", "call failed", error)
-                call?.reject(error.message ?: "Native call failed")
+    // Bounded pools owned by the plugin: native calls no longer spawn a thread each, and
+    // long-running prefetches cannot starve the call pool.
+    private val ioPool: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+        Thread(r, "statocyst-io").apply { isDaemon = true }
+    }
+    private val prefetchPool: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "statocyst-prefetch").apply { isDaemon = true }
+    }
+
+    private fun background(block: () -> Unit) {
+        try {
+            prefetchPool.execute {
+                try {
+                    block()
+                } catch (error: Exception) {
+                    android.util.Log.w("StatocystPlugin", "background task failed", error)
+                }
             }
-        }.start()
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            android.util.Log.w("StatocystPlugin", "background task dropped (plugin destroyed)", error)
+        }
+    }
+
+    private fun io(call: PluginCall? = null, block: suspend () -> Unit) {
+        try {
+            ioPool.execute {
+                try {
+                    runBlocking { block() }
+                } catch (error: Exception) {
+                    // A failing call must never crash the WebView thread, but it must
+                    // also not leave the JS promise pending forever. Without a call it
+                    // still logs.
+                    android.util.Log.w("StatocystPlugin", "call failed", error)
+                    call?.reject(error.message ?: "Native call failed")
+                }
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            android.util.Log.w("StatocystPlugin", "call dropped (plugin destroyed)", error)
+            call?.reject("Native layer is shutting down")
+        }
     }
 
     private fun emit(event: String, payload: JSObject) {

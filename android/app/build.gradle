@@ -19,6 +19,23 @@ def hasReleaseSigning = releaseStoreFile != null &&
         signingValue('keyAlias', 'STATOCYST_KEY_ALIAS') != null &&
         signingValue('keyPassword', 'STATOCYST_KEY_PASSWORD') != null
 
+// A half-configured key must never silently yield an unsigned release. Fully absent config is
+// fine (CI builds unsigned); partially present config fails any requested release build.
+def signingParts = [
+    releaseStoreFile,
+    signingValue('storePassword', 'STATOCYST_STORE_PASSWORD'),
+    signingValue('keyAlias', 'STATOCYST_KEY_ALIAS'),
+    signingValue('keyPassword', 'STATOCYST_KEY_PASSWORD'),
+]
+def releaseRequested = gradle.startParameter.taskNames.any {
+    def t = it.toLowerCase()
+    t.contains('release') && (t.contains('assemble') || t.contains('bundle') || t.contains('package') || t.contains('publish'))
+}
+if (releaseRequested && !hasReleaseSigning && signingParts.any { it != null }) {
+    throw new GradleException('Partial release signing configuration: set all of storeFile/storePassword/keyAlias/keyPassword ' +
+        '(keystore.properties or STATOCYST_STORE_FILE/STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD) or none.')
+}
+
 android {
     namespace = "net.christopherrutherford.statocyst"
     compileSdk = rootProject.ext.compileSdkVersion
