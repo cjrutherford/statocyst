@@ -174,3 +174,8 @@ fixtures/audio/*.wav
 
 # landing page build output
 _site/
+
+# Playwright e2e output
+test-results/
+evidence/artifacts/playwright-output/
+evidence/artifacts/playwright-report/

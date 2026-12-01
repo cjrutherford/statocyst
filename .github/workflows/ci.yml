@@ -27,9 +27,34 @@ jobs:
       - name: Typecheck and test
         run: >
           pnpm exec nx run-many -t typecheck test
-          -p contracts playback-core recommendation persistence media-library jellyfin-client desktop desktop-electron
+          -p contracts playback-core recommendation persistence media-library jellyfin-client podcast-core desktop desktop-electron
       - name: Build the Angular app
         run: pnpm exec nx build desktop --skip-nx-cache
+
+  e2e:
+    name: End-to-end (Electron)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-web
+      - name: Install the Electron binary and display libraries
+        run: |
+          node node_modules/electron/install.js
+          sudo apt-get update
+          sudo apt-get install -y xvfb libasound2t64 libgbm1 libnss3 libgtk-3-0t64
+      - name: Prepare audio fixtures
+        run: pnpm run fixtures
+      - name: Build and run the Playwright suite
+        run: xvfb-run -a pnpm run e2e
+      - name: Upload Playwright output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-output
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
 
   android:
     name: Android unit tests and debug build

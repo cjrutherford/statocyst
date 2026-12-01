@@ -34,6 +34,7 @@ import {
   formatBytes,
   pluralize,
 } from '../core/format';
+import { isOnDeviceTrack } from './track-source';
 
 type SortKey = 'artist' | 'title' | 'album' | 'duration';
 type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album: string; artist: string };
@@ -205,7 +206,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               <input
                 id="library-search"
                 type="search"
-                placeholder="Search artists, albums or songs"
+                placeholder="Search library"
                 [value]="search()"
                 (input)="onSearchInput($event)"
               />
@@ -650,7 +651,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               </button>
             }
           }
-          @if (menu.track.sourceId === 'local') {
+          @if (isOnDeviceTrack(menu.track)) {
             <div class="context-sep" aria-hidden="true"></div>
             <button type="button" role="menuitem" class="danger" (click)="remove(menu.track); closeContextMenu()">Remove from library</button>
           }
@@ -1313,7 +1314,11 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         color: var(--muted);
       }
       .col-format {
-        width: 70px;
+        width: 150px;
+        white-space: nowrap;
+      }
+      .col-format .format {
+        white-space: nowrap;
       }
       .col-actions {
         width: 168px;
@@ -1437,6 +1442,11 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         background: linear-gradient(120deg, var(--cyan), #7fd4ff);
         border-color: transparent;
         font-weight: 600;
+      }
+      :host-context([data-resolved-theme='light']) .chip-toggle.is-active {
+        /* Dark ink on the darker light-theme cyan is only ~3.6:1; white is 5.2:1. */
+        color: #fff;
+        background: var(--cyan);
       }
       .no-results {
         display: grid;
@@ -1672,6 +1682,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
   ],
 })
 export class LibraryViewComponent implements AfterViewInit, OnDestroy {
+  protected readonly isOnDeviceTrack = isOnDeviceTrack;
   private static readonly VIRTUAL_THRESHOLD = 200;
   private static readonly OVERSCAN = 10;
   /** Must match `.track-row` (comfortable / compact) in the component styles; used for spacer math. */
@@ -1969,7 +1980,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   });
 
   protected readonly searchArtists = computed(() => {
-    const tracks = this.library.tracks().filter((track) => !this.offlineOnly() || this.downloads.isDownloaded()(track.id) || track.sourceId === 'local');
+    const tracks = this.library.tracks().filter((track) => !this.offlineOnly() || this.downloads.isDownloaded()(track.id) || isOnDeviceTrack(track));
     const grouped = new Map<string, Track[]>();
     for (const track of tracks) {
       const identity = track.albumArtist ?? track.artist;
@@ -2036,7 +2047,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     const bytes = tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0);
     const size = bytes > 0 ? ` · ${formatBytes(bytes)}` : '';
     const isDownloaded = this.downloads.isDownloaded();
-    const offline = tracks.filter((t) => t.sourceId === 'local' || isDownloaded(t.id)).length;
+    const offline = tracks.filter((t) => isOnDeviceTrack(t) || isDownloaded(t.id)).length;
     const coverage = tracks.length > 0 ? ` · ${offline} of ${tracks.length} offline` : '';
     const base = `${tracks.length} track${tracks.length === 1 ? '' : 's'} · ${minutes} min${size}${coverage}`;
     if (d?.kind === 'artist') {
@@ -2244,7 +2255,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     // the storage it occupies. Desktop imports point at the original file and
     // only drop the index entry.
     const message =
-      this.isNative() && track.sourceId === 'local'
+      this.isNative() && isOnDeviceTrack(track)
         ? `Remove “${track.title}” from the device? The imported copy is deleted.`
         : `Remove “${track.title}” from the library? The audio file itself is not deleted.`;
     if (window.confirm(message)) void this.library.removeTrack(track);

@@ -70,6 +70,8 @@ async function queueLength(page: Page): Promise<number> {
 
 async function shot(page: Page, name: string): Promise<void> {
   // Let view/toast animations settle so evidence screenshots are not caught mid-fade.
+  // Evidence images are tracked; capture only when STATOCYST_CAPTURE_EVIDENCE=1.
+  if (process.env['STATOCYST_CAPTURE_EVIDENCE'] !== '1') return;
   await page.waitForTimeout(450);
   await page.screenshot({ path: join(artifacts, name) });
 }

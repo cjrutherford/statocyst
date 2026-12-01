@@ -37,6 +37,7 @@ import { PlaylistsViewComponent } from './views/playlists-view.component';
 import { PodcastsViewComponent } from './views/podcasts-view.component';
 import { QueueViewComponent } from './views/queue-view.component';
 import { SettingsViewComponent } from './views/settings-view.component';
+import { isOnDeviceTrack } from './views/track-source';
 
 interface NavItem {
   id: View;
@@ -689,7 +690,7 @@ export class AppComponent {
     typeof navigator === 'undefined' || isNativePlatform() ? true : navigator.onLine,
   );
   protected readonly offlineCount = computed(() =>
-    this.library.tracks().filter((track) => track.sourceId === 'local' || this.downloads.isDownloaded()(track.id)).length,
+    this.library.tracks().filter((track) => isOnDeviceTrack(track) || this.downloads.isDownloaded()(track.id)).length,
   );
 
   protected readonly nav: NavItem[] = [

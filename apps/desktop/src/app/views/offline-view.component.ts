@@ -10,6 +10,7 @@ import { PodcastsStore } from '../core/podcasts.store';
 import { NavigationStore } from '../core/navigation.store';
 import { bridge, isNativePlatform } from '../core/bridge';
 import { formatDuration, formatBytes } from '../core/format';
+import { isOnDeviceTrack } from './track-source';
 
 @Component({
   selector: 'sc-offline-view',
@@ -106,7 +107,7 @@ import { formatDuration, formatBytes } from '../core/format';
                   </td>
                   <td class="col-album">{{ track.album }}</td>
                   <td class="col-format">
-                    @if (track.sourceId === 'local') {
+                    @if (isOnDevice(track)) {
                       <span class="badge">Imported</span>
                     } @else if (downloads.isDownloaded()(track.id)) {
                       <span class="badge badge--ok">
@@ -123,7 +124,7 @@ import { formatDuration, formatBytes } from '../core/format';
                     <button type="button" class="icon-btn" aria-label="Add to queue" (click)="enqueue(track)">
                       <sc-icon name="plus" />
                     </button>
-                    @if (track.sourceId === 'local') {
+                    @if (isOnDevice(track)) {
                       <button type="button" class="icon-btn icon-btn--danger" aria-label="Remove from device" (click)="remove(track)">
                         <sc-icon name="trash" />
                       </button>
@@ -207,7 +208,7 @@ export class OfflineViewComponent {
   protected readonly tracks = computed<Track[]>(() => {
     const isDownloaded = this.downloads.isDownloaded();
     return this.library.tracks().filter(
-      (track) => track.sourceId === 'local' || isDownloaded(track.id),
+      (track) => this.isOnDevice(track) || isDownloaded(track.id),
     );
   });
 
@@ -245,8 +246,12 @@ export class OfflineViewComponent {
     void this.playback.enqueue([track.id]);
   }
 
+  protected isOnDevice(track: Track): boolean {
+    return isOnDeviceTrack(track);
+  }
+
   protected remove(track: Track): void {
-    if (track.sourceId === 'local') {
+    if (this.isOnDevice(track)) {
       void this.library.removeTrack(track);
     }
   }

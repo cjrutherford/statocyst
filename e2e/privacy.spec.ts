@@ -39,7 +39,7 @@ test('support bundle export contains no secrets and records the privacy policy',
     await page.getByRole('tab', { name: 'Jellyfin' }).click();
     await page.getByLabel('Server URL').fill('https://alice:s3cret@127.0.0.1:1');
     await page.getByRole('button', { name: /Connect/ }).click();
-    await expect(page.getByText(/Could not|failed|unreachable|Invalid|Jellyfin/i).first()).toBeVisible({
+    await expect(page.locator('.toast--error').first()).toBeVisible({
       timeout: 30_000,
     });
     await page.waitForTimeout(800);

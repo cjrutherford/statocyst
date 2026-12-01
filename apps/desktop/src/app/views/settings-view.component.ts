@@ -319,10 +319,10 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         }
 
         @if (tab() === 'general') {
-        <section class="card card--wide" aria-labelledby="podcasts-heading">
+        <section class="card card--wide" aria-labelledby="settings-podcasts-heading">
           <div class="card__head">
             <div>
-              <h2 id="podcasts-heading">Podcasts</h2>
+              <h2 id="settings-podcasts-heading">Podcasts</h2>
               <p class="card__hint">
                 Feeds are fetched on this device. Podcast Index search is optional and uses the
                 key you add in the Podcasts view.

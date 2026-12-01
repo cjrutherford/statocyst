@@ -46,15 +46,17 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
           }
         </div>
         <div class="actions">
-          <button
-            type="button"
-            class="btn btn--quiet"
-            [disabled]="store.refreshing() || store.discoveryLoading()"
-            (click)="refreshCurrent()"
-          >
-            <sc-icon name="refresh" />
-            {{ store.refreshing() || store.discoveryLoading() ? 'Refreshing…' : 'Refresh' }}
-          </button>
+          @if (!store.selectedFeed()) {
+            <button
+              type="button"
+              class="btn btn--quiet"
+              [disabled]="store.refreshing() || store.discoveryLoading()"
+              (click)="refreshCurrent()"
+            >
+              <sc-icon name="refresh" />
+              {{ store.refreshing() || store.discoveryLoading() ? 'Refreshing…' : 'Refresh' }}
+            </button>
+          }
           @if (!store.selectedFeed() && tab() !== 'discovery') {
             <button type="button" class="btn btn--primary" (click)="selectTab('discovery')">
               <sc-icon name="plus" />
@@ -1312,7 +1314,36 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
       }
       .filters {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
+      }
+      .chip-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--line);
+        background: var(--surface-1);
+        color: var(--muted);
+        font: inherit;
+        font-size: 0.8rem;
+        padding: 7px 13px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+      }
+      .chip-toggle:hover {
+        color: var(--text);
+      }
+      .chip-toggle.is-active {
+        color: #04131f;
+        background: linear-gradient(120deg, var(--cyan), #7fd4ff);
+        border-color: transparent;
+        font-weight: 600;
+      }
+      :host-context([data-resolved-theme='light']) .chip-toggle.is-active {
+        /* Dark ink on the darker light-theme cyan is only ~3.6:1; white is 5.2:1. */
+        color: #fff;
+        background: var(--cyan);
       }
       .variant-picker {
         display: inline-flex;
@@ -1751,6 +1782,12 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
           display: grid;
           grid-template-columns: 1fr 1fr;
         }
+        .view__head .actions {
+          width: 100%;
+        }
+        .actions .btn {
+          justify-content: center;
+        }
         .actions .btn:last-child {
           grid-column: 1 / -1;
         }
@@ -2132,7 +2169,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
       }
       @media (max-width: 980px) {
         .discovery-hero {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
         .featured-pick {
           max-width: 560px;
