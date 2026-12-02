@@ -251,7 +251,7 @@ export function decodeFeed(body: Buffer, contentType: string | null): string {
   return new TextDecoder('utf-8').decode(body);
 }
 
-async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
+export async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

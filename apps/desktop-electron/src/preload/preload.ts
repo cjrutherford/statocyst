@@ -21,6 +21,7 @@ import {
   type JellyfinServerView,
   type JellyfinSyncSummary,
   type LibraryStats,
+  type TrackLyrics,
   type PlaybackCommand,
   type PlaybackEvent,
   type PodcastDownloadVariant,
@@ -32,6 +33,7 @@ import {
   type StatocystBridge,
   type Track,
   type PodcastChangeEvent,
+  type PodcastChapter,
   type PodcastDirectoryStatus,
   type PodcastDiscovery,
   type PodcastEpisode,
@@ -40,6 +42,7 @@ import {
   type PodcastImportSummary,
   type PodcastRefreshSummary,
   type PodcastSearchResult,
+  type PodcastTranscript,
 } from '@statocyst/contracts';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -82,6 +85,10 @@ const bridge: StatocystBridge = {
     removeTrack: (trackId: string) =>
       ipcRenderer.invoke(CHANNELS.libraryRemove, trackId) as Promise<
         Result<{ removed: boolean }>
+      >,
+    getLyrics: (trackId: string) =>
+      ipcRenderer.invoke(CHANNELS.libraryGetLyrics, trackId) as Promise<
+        Result<TrackLyrics | null>
       >,
     onImportProgress: (listener: (progress: ImportProgress) => void) =>
       subscribe<ImportProgress>(CHANNELS.libraryImportProgress, listener),
@@ -175,6 +182,14 @@ const bridge: StatocystBridge = {
       >,
     getEpisode: (episodeId: string) =>
       ipcRenderer.invoke(CHANNELS.podcastGetEpisode, episodeId) as Promise<PodcastEpisode | null>,
+    getChapters: (episodeId: string) =>
+      ipcRenderer.invoke(CHANNELS.podcastGetChapters, episodeId) as Promise<
+        Result<PodcastChapter[]>
+      >,
+    getTranscript: (episodeId: string) =>
+      ipcRenderer.invoke(CHANNELS.podcastGetTranscript, episodeId) as Promise<
+        Result<PodcastTranscript | null>
+      >,
     setPlayed: (episodeId: string, played: boolean) =>
       ipcRenderer.invoke(CHANNELS.podcastSetPlayed, { episodeId, played }) as Promise<
         Result<PodcastEpisode>

@@ -167,6 +167,31 @@ class StatocystPlugin : Plugin() {
         }
     }
 
+    /** Chapters (1 MB) and transcripts (5 MB): public http(s) only, 15 s timeout. */
+    @PluginMethod
+    fun fetchPodcastSideDocument(call: PluginCall) {
+        val url = call.getString("url")
+        if (url.isNullOrEmpty()) {
+            call.reject("url required")
+            return
+        }
+        val allowLocal = call.getBoolean("allowLocalNetwork") ?: false
+        val limit = if (call.getString("kind") == "transcript") {
+            PodcastTransport.SIDE_TRANSCRIPT_MAX_BYTES
+        } else {
+            PodcastTransport.SIDE_CHAPTERS_MAX_BYTES
+        }
+        io(call) {
+            val result = podcastTransport.fetchSideDocument(url, allowLocal, limit)
+            call.resolve(
+                JSObject()
+                    .put("finalUrl", result.finalUrl)
+                    .put("body", result.body)
+                    .put("contentType", result.contentType),
+            )
+        }
+    }
+
     @PluginMethod
     fun cachePodcastArtwork(call: PluginCall) {
         val url = call.getString("url")
@@ -390,6 +415,9 @@ class StatocystPlugin : Plugin() {
             .put("explicit", episode.explicit)
             .put("enclosureUrl", episode.enclosureUrl)
             .put("enclosureType", episode.enclosureType)
+            .put("chaptersUrl", episode.chaptersUrl)
+            .put("transcriptUrl", episode.transcriptUrl)
+            .put("transcriptType", episode.transcriptType)
             .put("mediaForm", episode.mediaForm)
             .put("alternates", runCatching { JSONArray(episode.alternatesJson ?: "[]") }.getOrElse { JSONArray() })
             .put("posterUrl", episode.posterUrl)

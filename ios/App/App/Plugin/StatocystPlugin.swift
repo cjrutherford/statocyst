@@ -84,6 +84,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         CAPPluginMethod(name: "getExternalArtwork", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setExternalArtwork", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fetchPodcastText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fetchPodcastSideDocument", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cachePodcastArtwork", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listPodcastFeeds", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listPodcastEpisodes", returnType: CAPPluginReturnPromise),
@@ -597,6 +598,33 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         }
     }
 
+    /// Chapters (1 MB) and transcripts (5 MB): public http(s) only, 15 s timeout.
+    @objc func fetchPodcastSideDocument(_ call: CAPPluginCall) {
+        guard let url = call.getString("url"), !url.isEmpty else {
+            call.reject("url required")
+            return
+        }
+        let allowLocal = call.getBool("allowLocalNetwork") ?? false
+        let limit = call.getString("kind") == "transcript" ? 5 * 1024 * 1024 : 1024 * 1024
+        ioQueue.async { [weak self] in
+            guard let self = self else { return }
+            do {
+                let result = try self.podcastTransport.fetchSideDocument(
+                    url,
+                    allowLocalNetwork: allowLocal,
+                    maxBytes: limit
+                )
+                call.resolve([
+                    "finalUrl": result.finalUrl,
+                    "body": Self.orNull(result.body),
+                    "contentType": Self.orNull(result.contentType)
+                ])
+            } catch {
+                call.reject("Podcast fetch failed: \(error)")
+            }
+        }
+    }
+
     @objc func cachePodcastArtwork(_ call: CAPPluginCall) {
         guard let url = call.getString("url"), !url.isEmpty else {
             call.reject("url required")
@@ -773,6 +801,9 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         dict["explicit"] = episode.explicit
         dict["enclosureUrl"] = episode.enclosureUrl
         dict["enclosureType"] = Self.orNull(episode.enclosureType)
+        dict["chaptersUrl"] = Self.orNull(episode.chaptersUrl)
+        dict["transcriptUrl"] = Self.orNull(episode.transcriptUrl)
+        dict["transcriptType"] = Self.orNull(episode.transcriptType)
         dict["mediaForm"] = StatocystDatabase.normalizedMediaForm(episode.mediaForm)
         dict["alternates"] = Self.alternatesForWire(episode.alternatesJson)
         dict["posterUrl"] = Self.orNull(episode.posterUrl)

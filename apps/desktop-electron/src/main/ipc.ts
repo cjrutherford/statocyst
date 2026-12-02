@@ -12,6 +12,7 @@ import type {
   PodcastFeedPatch,
   PodcastImportSummary,
   Result,
+  TrackLyrics,
   Settings,
   SupportBundleResult,
 } from '@statocyst/contracts';
@@ -313,6 +314,20 @@ export function registerIpc(context: IpcContext): void {
     },
   );
 
+  handle(
+    CHANNELS.libraryGetLyrics,
+    async (trackId: unknown): Promise<Result<TrackLyrics | null>> => {
+      if (typeof trackId !== 'string' || trackId.length === 0 || trackId.length > 256) {
+        return fail('INVALID_ARGUMENT', 'trackId must be a non-empty string');
+      }
+      try {
+        return ok(await context.library.getLyrics(trackId));
+      } catch {
+        return ok(null);
+      }
+    },
+  );
+
   handle(CHANNELS.playbackGetSnapshot, (playbackContext: unknown) =>
     context.playback.getSnapshot(isPlaybackContext(playbackContext) ? playbackContext : 'music'),
   );
@@ -449,6 +464,18 @@ export function registerIpc(context: IpcContext): void {
 
   handle(CHANNELS.podcastGetEpisode, (episodeId: unknown) =>
     context.podcast.getEpisode(typeof episodeId === 'string' ? episodeId : ''),
+  );
+
+  handle(CHANNELS.podcastGetChapters, (episodeId: unknown) =>
+    typeof episodeId === 'string' && episodeId.length > 0 && episodeId.length < 512
+      ? context.podcast.getChapters(episodeId)
+      : Promise.resolve(fail('INVALID_ARGUMENT', 'episodeId is required')),
+  );
+
+  handle(CHANNELS.podcastGetTranscript, (episodeId: unknown) =>
+    typeof episodeId === 'string' && episodeId.length > 0 && episodeId.length < 512
+      ? context.podcast.getTranscript(episodeId)
+      : Promise.resolve(fail('INVALID_ARGUMENT', 'episodeId is required')),
   );
 
   handle(CHANNELS.podcastSetPlayed, (args: unknown) => {

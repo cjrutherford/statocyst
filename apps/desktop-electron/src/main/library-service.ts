@@ -1,9 +1,9 @@
 import { access, mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { ImportProgress, ImportRejection, ImportSummary, LibraryStats, Track } from '@statocyst/contracts';
+import type { ImportProgress, ImportRejection, ImportSummary, LibraryStats, Track, TrackLyrics } from '@statocyst/contracts';
 import type { StatocystDatabase, StoredTrack } from '@statocyst/persistence';
-import { pathIsInside, scanPaths, type ScanResult } from '@statocyst/media-library';
+import { pathIsInside, readLyrics, scanPaths, type ScanResult } from '@statocyst/media-library';
 import type { Logger } from './logger';
 
 export interface LibraryServiceOptions {
@@ -210,6 +210,16 @@ export class LibraryService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Lyrics for a local track. The file path comes only from the library DB, never from the
+   * renderer; remote (Jellyfin/podcast) tracks have no local file and return null.
+   */
+  async getLyrics(trackId: string): Promise<TrackLyrics | null> {
+    const track = await this.getTrack(trackId);
+    if (!track || track.missing || track.sourceKind === 'jellyfin' || track.sourceKind === 'podcast') return null;
+    return readLyrics(track.path);
   }
 
   async stats(): Promise<LibraryStats> {

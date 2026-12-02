@@ -96,6 +96,30 @@ final class PodcastTransport {
         )
     }
 
+    /// Chapters/transcript fetch: public http(s) only (redirect-guarded), 15 s timeout, byte cap.
+    func fetchSideDocument(_ rawUrl: String, allowLocalNetwork: Bool, maxBytes: Int) throws -> PodcastFetchResult {
+        let url = try Self.validate(rawUrl, allowLocalNetwork: allowLocalNetwork)
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let response = try perform(request, allowLocalNetwork: allowLocalNetwork, maxBytes: maxBytes, timeout: 15)
+        guard (200...299).contains(response.status) else {
+            throw PodcastTransportError.http(response.status)
+        }
+        let type = baseType(response.contentType)
+        return PodcastFetchResult(
+            status: response.status,
+            finalUrl: response.finalUrl,
+            body: String(data: response.data, encoding: .utf8),
+            contentType: type.isEmpty ? nil : type,
+            etag: nil,
+            lastModified: nil
+        )
+    }
+
     func fetchImage(_ rawUrl: String, allowLocalNetwork: Bool, maxBytes: Int = 8 * 1024 * 1024) -> Data? {
         do {
             let url = try Self.validate(rawUrl, allowLocalNetwork: allowLocalNetwork)
@@ -128,11 +152,16 @@ final class PodcastTransport {
     private func perform(
         _ request: URLRequest,
         allowLocalNetwork: Bool,
-        maxBytes: Int
+        maxBytes: Int,
+        timeout overrideTimeout: TimeInterval? = nil
     ) throws -> Response {
+        let timeout = overrideTimeout ?? self.timeout
+        let configuration = (sessionConfiguration.copy() as? URLSessionConfiguration) ?? sessionConfiguration
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
         let guardDelegate = RedirectGuard(allowLocalNetwork: allowLocalNetwork)
         let session = URLSession(
-            configuration: sessionConfiguration,
+            configuration: configuration,
             delegate: guardDelegate,
             delegateQueue: nil
         )

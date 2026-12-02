@@ -42,6 +42,7 @@ const SETTINGS = {
   downloadQuality: 'original' as const,
   podcastAllowLocalNetwork: false,
   podcastRefreshOnLaunch: true,
+  hapticFeedback: true,
 };
 
 describe('buildSupportBundle', () => {
