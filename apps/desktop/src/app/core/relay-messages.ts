@@ -1,0 +1,87 @@
+import type { RelayErrorCode } from '@statocyst/contracts';
+
+export interface RelayFailure {
+  title: string;
+  hint: string;
+}
+
+/** Readable messages for every PROTOCOL.md failure plus wrong code, locked and pin mismatch. */
+const FAILURES: Record<RelayErrorCode, RelayFailure> = {
+  invalid_input: {
+    title: 'Check the details',
+    hint: 'Enter the relay hostname and the 10 character code shown in the Jellyfin plugin.',
+  },
+  wrong_code: {
+    title: 'That code is not right',
+    hint: 'Check the code in the Jellyfin plugin and try again. Each wrong attempt counts, and the code locks after five. If the code is right, someone may be intercepting the connection.',
+  },
+  code_refused: {
+    title: 'The code was refused',
+    hint: 'It is locked after too many attempts, already used or expired. Ask the server admin for a new code.',
+  },
+  pin_mismatch: {
+    title: 'Relay identity mismatch',
+    hint: 'This relay is not the one this device trusts. Unpair first if the server was reinstalled; otherwise do not continue.',
+  },
+  bad_request: {
+    title: 'The relay rejected the request',
+    hint: 'Update Statocyst and the Jellyfin plugin to matching versions, then try again.',
+  },
+  csr_invalid: {
+    title: 'Device enrolment failed',
+    hint: 'The relay could not read this device request. Get a new code and try again.',
+  },
+  csr_key_unsupported: {
+    title: 'Device key not accepted',
+    hint: 'The relay does not accept this device key type. Update the Jellyfin plugin.',
+  },
+  csr_key_mismatch: {
+    title: 'Device key mismatch',
+    hint: 'The device key changed during pairing. Get a new code and try again.',
+  },
+  tls_failed: {
+    title: 'Secure connection failed',
+    hint: 'The relay certificate was not accepted. Check the hostname and that the server has a valid certificate.',
+  },
+  unreachable: {
+    title: 'Relay not reachable',
+    hint: 'Check the hostname, your connection and that the Jellyfin server is online.',
+  },
+  timeout: {
+    title: 'Pairing timed out',
+    hint: 'The relay took too long to answer. Get a new code and try again.',
+  },
+  protocol_error: {
+    title: 'Unexpected relay response',
+    hint: 'The relay did not follow the pairing protocol. Update Statocyst and the plugin.',
+  },
+  storage_unavailable: {
+    title: 'Cannot save the pairing',
+    hint: 'No secure credential storage is available on this device.',
+  },
+  internal_error: {
+    title: 'Pairing failed',
+    hint: 'Something went wrong. Please try again.',
+  },
+};
+
+export function relayFailure(code: RelayErrorCode | string): RelayFailure {
+  return FAILURES[code as RelayErrorCode] ?? FAILURES.internal_error;
+}
+
+/**
+ * Formats typed pairing code input as `XXXX-XXXXXX`: upper-case, separators and
+ * characters outside the Crockford alphabet dropped (O, I and L map to 0, 1, 1),
+ * truncated to 10 characters.
+ */
+export function formatPairingCode(raw: string): string {
+  const cleaned = raw
+    .toUpperCase()
+    .replace(/[-\s]/g, '')
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1')
+    .replace(/[^0-9A-HJKMNP-TV-Z]/g, '')
+    .slice(0, 10);
+  return cleaned.length > 4 ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}` : cleaned;
+}
+
