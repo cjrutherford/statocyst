@@ -167,35 +167,61 @@ operator) could get a valid certificate for any tunnel. Two defences:
 
 ## Pairing
 
+Two separate codes are involved. They do different jobs and must not be mixed up.
+
+| Code | Shape | Where it is shown | Who sees it | Purpose |
+| --- | --- | --- | --- | --- |
+| **Link code** | `XXXX-XXXX` (8 Crockford base32 chars, 40 bits) | Plugin dashboard | The relay (stored hashed) | Binds a plugin to a Statocyst account |
+| **Device pairing code** | `XXXX-XXXXXX` | Plugin dashboard | Only the app and plugin; the secret half never reaches the relay | PAKE password between the app and the plugin |
+
+### Linking a plugin to an account (link code)
+
+1. **Register.** An unlinked plugin calls `POST /v1/connectors/register` (anonymous,
+   rate limited per IP, with a global cap on pending connectors). The control plane
+   returns a `connectorId`, a `tunnelId` (10 lowercase base32 chars, unique), a
+   `connectorToken` (32 random bytes, stored only as a SHA-256 hash) and a `linkCode`
+   valid for 30 minutes. The plugin shows the link code on its dashboard. It can
+   rotate it with `POST /v1/connectors/link-code` (bearer `connectorToken`).
+2. **Account.** The user signs in with a magic link and subscribes through Stripe
+   Checkout in a browser (a subscription is not needed to link, only to serve traffic).
+3. **Link.** The signed-in user enters the link code in the dashboard's "Add server"
+   form. The connector becomes bound to the account and its hostname is
+   `<tunnelId>.tunnel.<domain>`. A code is single use. After 5 wrong codes an account
+   is locked out of linking for 15 minutes, so a 40-bit code cannot be guessed online.
+4. **Plugin learns.** The plugin polls `GET /v1/connectors/self` (bearer
+   `connectorToken`) for `state: unlinked | linked`, its hostname, whether the account
+   is entitled, the masked account email, this month's usage and its limits. Once
+   linked and entitled it fetches its certificate
+   (`POST /v1/connectors/{id}/certificate`, bearer `connectorToken`, CSR SAN must equal
+   its own hostname) and opens the tunnel. The broker also tells the plugin over the
+   tunnel's control stream (`bound`, `entitlement`, `goaway`).
+5. **Unlink.** Unlinking in the dashboard revokes the `connectorToken`. The broker drops
+   the tunnel within its auth cache window (5 minutes at most) and the plugin sees `401`
+   and registers again.
+
+The broker authenticates each tunnel by asking the control plane (internal API, shared
+`INTERNAL_TOKEN`) who owns the token and whether that account is entitled. It caches the
+answer for 5 minutes (30 seconds for a refusal) and re-checks when the entry expires, so
+a cancelled subscription or an unlinked server stops serving within minutes.
+
+### Pairing a device (device pairing code)
+
 The plugin dashboard shows a 10-character code, for example `K7QD-M2X9PW`, valid for
-10 minutes and single-use:
+10 minutes and single-use. The first 4 characters only identify the pending pairing
+inside the plugin; the last 6 (30 bits) are the PAKE secret and **never leave the
+plugin and the app**. The relay is not involved in choosing or checking this code.
 
-| Part | Length | Seen by relay? | Purpose |
-| --- | --- | --- | --- |
-| Lookup | 4 chars | Yes | The control plane finds the pending connector |
-| Secret | 6 chars (30 bits) | **No** | PAKE password between app and plugin |
-
-Flow:
-
-1. **Account.** The user signs in to Statocyst with a magic link and subscribes
-   through Stripe Checkout in the system browser.
-2. **Bind.** The app sends the lookup part to the control plane. The control plane
-   binds the connector to the account, assigns `<id>.tunnel.<domain>` and tells the
-   plugin over the tunnel's control stream. The plugin obtains its certificate, and
-   the broker now lets the tunnel serve traffic.
-3. **Device pairing.**
-   - The app opens TLS to `<id>.tunnel.<domain>` (server-auth only).
-   - It runs a **PAKE (CPace or SPAKE2) keyed with the secret part and bound to the
-     TLS exporter**, against the plugin's pairing endpoint.
+1. **Connect.** The app opens TLS to `<tunnelId>.tunnel.<domain>` (server-auth only).
+2. **PAKE.** It runs a **PAKE (CPace or SPAKE2) keyed with the secret part and bound to
+   the TLS exporter**, against the plugin's pairing endpoint.
    - Success proves that no one is in the middle and that the user can read the
-     plugin dashboard. The relay never sees the secret, and an attacker gets one
-     online guess per attempt.
+     plugin dashboard. An attacker gets one online guess per attempt.
    - The plugin allows 5 attempts per code and then rotates it.
-4. **Certificates.** Inside the PAKE-confirmed channel:
+3. **Certificates.** Inside the PAKE-confirmed channel:
    - the app sends a CSR for its device key, and the plugin signs it with its device
      CA (1-year validity, renewed silently while paired);
    - the app records the plugin's identity public key as its pin.
-5. **Jellyfin sign-in.** The app signs in to Jellyfin (Quick Connect or password)
+4. **Jellyfin sign-in.** The app signs in to Jellyfin (Quick Connect or password)
    over mTLS. From here on, every connection presents the device certificate and
    checks the pin.
 
