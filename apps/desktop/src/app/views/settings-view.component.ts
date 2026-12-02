@@ -1,7 +1,9 @@
+import { SHORTCUTS } from '../core/shortcuts';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   inject,
   signal,
 } from '@angular/core';
@@ -19,6 +21,7 @@ import type {
 import { IconComponent, type IconName } from '../components/icon.component';
 import { JellyfinPanelComponent } from '../components/jellyfin-panel.component';
 import { bridge, isNativePlatform, nativePlatform } from '../core/bridge';
+import { DialogService } from '../core/dialog.service';
 import { SettingsStore } from '../core/settings.store';
 import { DownloadsStore } from '../core/downloads.store';
 import { ScreenTransitionService } from '../core/screen-transition.service';
@@ -214,13 +217,17 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
           <h2 id="shortcuts-heading">Keyboard</h2>
           <p class="card__hint">Shortcuts stay inside the player, never the system.</p>
           <dl class="shortcuts">
-            <div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div>
-            <div><dt><kbd>→</kbd> <kbd>←</kbd></dt><dd>Seek five seconds</dd></div>
-            <div><dt><kbd>N</kbd> / <kbd>P</kbd></dt><dd>Next / previous track</dd></div>
-            <div><dt><kbd>M</kbd></dt><dd>Mute</dd></div>
-            <div><dt><kbd>S</kbd></dt><dd>Toggle shuffle</dd></div>
-            <div><dt><kbd>R</kbd></dt><dd>Cycle repeat mode</dd></div>
-            <div><dt><kbd>/</kbd></dt><dd>Focus library search</dd></div>
+            @for (shortcut of shortcuts; track shortcut.label) {
+              <div>
+                <dt>
+                  @for (key of shortcut.keys; track key; let i = $index) {
+                    @if (i > 0 && shortcut.separator) { {{ shortcut.separator }} }
+                    <kbd>{{ key }}</kbd>
+                  }
+                </dt>
+                <dd>{{ shortcut.label }}</dd>
+              </div>
+            }
           </dl>
         </section>
         }
@@ -354,6 +361,27 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 Permits RFC1918/loopback feeds such as a self-hosted server. Link-local and
                 metadata addresses stay blocked. Leave off unless you need it.
               </span>
+            </span>
+          </label>
+        </section>
+        }
+
+        @if (isNative() && tab() === 'general') {
+        <section class="card card--wide" aria-labelledby="haptics-heading">
+          <div class="card__head">
+            <div>
+              <h2 id="haptics-heading">Feedback</h2>
+            </div>
+          </div>
+          <label class="toggle-row">
+            <input
+              type="checkbox"
+              [checked]="settings.settings().hapticFeedback"
+              (change)="setHapticFeedback($event)"
+            />
+            <span class="toggle-row__text">
+              <strong>Haptic feedback</strong>
+              <span>A short vibration when you play or pause, favorite a track or pick a sleep timer.</span>
             </span>
           </label>
         </section>
@@ -1116,6 +1144,7 @@ export class SettingsViewComponent {
     return { trackId: current.trackId, percent };
   });
   private readonly toasts = inject(ToastStore);
+  private readonly dialogs = inject(DialogService);
 
   protected readonly tab = signal<SettingsTab>('general');
   protected readonly tabs = computed<Array<{ id: SettingsTab; label: string; icon: IconName }>>(() => {
@@ -1152,6 +1181,7 @@ export class SettingsViewComponent {
     });
   }
 
+  protected readonly shortcuts = SHORTCUTS;
   protected readonly info = signal<AppInfo | null>(null);
   protected readonly diagnostics = signal<DiagnosticsInfo | null>(null);
   protected readonly cacheStats = signal<CacheStats | null>(null);
@@ -1202,6 +1232,12 @@ export class SettingsViewComponent {
   protected readonly browseAccess = signal<{ allowed: string[]; denied: string[] } | null>(null);
 
   constructor() {
+    // Settings is a dense reading surface: let the backdrop quiet its bubbles while it is open.
+    const root = document.documentElement;
+    root.dataset['view'] = 'settings';
+    inject(DestroyRef).onDestroy(() => {
+      if (root.dataset['view'] === 'settings') delete root.dataset['view'];
+    });
     void this.refresh();
     void this.refreshBrowseAccess();
     void this.refreshExternalArtwork();
@@ -1284,6 +1320,11 @@ export class SettingsViewComponent {
     void this.settings.update({ listeningHistory: target?.checked ?? false });
   }
 
+  protected setHapticFeedback(event: Event): void {
+    const target = event.target as HTMLInputElement | null;
+    void this.settings.update({ hapticFeedback: target?.checked ?? true });
+  }
+
   protected setPodcastRefreshOnLaunch(event: Event): void {
     const target = event.target as HTMLInputElement | null;
     void this.settings.update({ podcastRefreshOnLaunch: target?.checked ?? true });
@@ -1326,7 +1367,13 @@ export class SettingsViewComponent {
   }
 
   protected async clearCache(): Promise<void> {
-    if (!window.confirm('Clear the rolling cache? Pinned downloads are not affected.')) return;
+    const ok = await this.dialogs.confirm({
+      title: 'Clear the rolling cache?',
+      message: 'Pinned downloads are not affected.',
+      confirmLabel: 'Clear cache',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const result = await bridge().cache.clear();
       if (!result.ok) {
@@ -1379,8 +1426,13 @@ export class SettingsViewComponent {
     }
   }
 
-  protected quit(): void {
-    if (window.confirm('Quit Statocyst? Playback state is saved first.')) {
+  protected async quit(): Promise<void> {
+    const ok = await this.dialogs.confirm({
+      title: 'Quit Statocyst?',
+      message: 'Playback state is saved first.',
+      confirmLabel: 'Quit',
+    });
+    if (ok) {
       bridge().app.quit();
     }
   }

@@ -145,8 +145,15 @@ import { ToastStore } from '../core/toast.store';
           type="url"
           placeholder="https://jellyfin.example.com"
           [value]="serverUrl()"
-          (input)="serverUrl.set($any($event.target).value)"
+          [attr.aria-invalid]="urlError() ? 'true' : null"
+          [attr.aria-describedby]="urlError() ? 'jf-url-error' : null"
+          (input)="serverUrl.set($any($event.target).value); urlError.set(null)"
         />
+        <span id="jf-url-error" class="field__error" aria-live="polite">
+          @if (urlError(); as error) {
+            <strong>{{ error.message }}</strong> {{ error.hint }}
+          }
+        </span>
       </label>
       <button
         type="submit"
@@ -210,6 +217,16 @@ import { ToastStore } from '../core/toast.store';
       .field {
         display: grid;
         gap: 8px;
+      }
+      .field__error {
+        font-size: 0.8rem;
+        color: var(--danger);
+      }
+      .field__error:empty {
+        display: none;
+      }
+      .server-form input[aria-invalid='true'] {
+        border-color: var(--danger);
       }
       .field__label {
         font-size: 0.72rem;
@@ -322,6 +339,7 @@ export class JellyfinPanelComponent implements OnDestroy {
   private readonly toasts = inject(ToastStore);
 
   protected readonly serverUrl = signal('');
+  protected readonly urlError = signal<{ message: string; hint: string } | null>(null);
   /** Sign-in fields per server, so typing in one card never fills another. */
   private readonly drafts = signal<Record<string, { username: string; password: string }>>({});
   protected readonly quickConnectUrl = signal<string | null>(null);
@@ -338,8 +356,16 @@ export class JellyfinPanelComponent implements OnDestroy {
     event.preventDefault();
     const url = this.serverUrl().trim();
     if (!url) return;
-    await this.jellyfin.addServer(url);
-    this.serverUrl.set('');
+    this.urlError.set(null);
+    const result = await this.jellyfin.addServer(url);
+    if (result.ok) {
+      this.serverUrl.set('');
+    } else {
+      this.urlError.set({
+        message: (result.error.message || 'Could not connect').replace(/[.!?]?$/, '.'),
+        hint: 'Check the address and that the server is running.',
+      });
+    }
   }
 
   protected draft(serverId: string): { username: string; password: string } {

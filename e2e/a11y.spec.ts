@@ -217,16 +217,6 @@ test.describe('accessibility', () => {
   async function visit(view: (typeof VIEWS)[number]): Promise<void> {
     if (view === 'Now playing') {
       await page.getByRole('button', { name: /Open now playing/i }).click();
-    } else if (
-      view === 'Queue' &&
-      !(await page.locator('.nav__item--desktop-only').first().isVisible())
-    ) {
-      // Queue is a desktop-only nav item; phones reach it from Now Playing.
-      const openQueue = page.getByRole('button', { name: /Open queue/i }).first();
-      if (!(await openQueue.isVisible())) {
-        await page.getByRole('button', { name: /Open now playing/i }).click();
-      }
-      await openQueue.click();
     } else {
       await page.getByRole('button', { name: view, exact: true }).click();
     }

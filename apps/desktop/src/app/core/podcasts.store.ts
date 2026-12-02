@@ -1,3 +1,4 @@
+import { describeError, describeThrown, isCodeLike } from './error-messages';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import type {
   PodcastChangeEvent,
@@ -138,7 +139,7 @@ export class PodcastsStore {
         this.episodes.set([]);
       }
     } catch (error) {
-      this.error.set(String(error));
+      this.error.set(describeThrown(error, 'Could not load your podcasts. Please try again.'));
     } finally {
       this.loading.set(false);
     }
@@ -174,7 +175,7 @@ export class PodcastsStore {
           .slice(0, 12),
       );
     } catch (error) {
-      this.error.set(String(error));
+      this.error.set(describeThrown(error, 'Could not load your podcasts. Please try again.'));
     }
   }
 
@@ -262,7 +263,7 @@ export class PodcastsStore {
       this.episodes.set(episodes);
       this.error.set(null);
     } catch (error) {
-      this.error.set(String(error));
+      this.error.set(describeThrown(error, 'Could not load your podcasts. Please try again.'));
     } finally {
       this.loading.set(false);
     }
@@ -292,7 +293,7 @@ export class PodcastsStore {
       const selected = this.selectedFeedId();
       if (selected) await this.loadEpisodes(selected);
     } catch (error) {
-      this.toasts.error('Could not refresh podcasts', String(error));
+      this.toasts.errorWithRetry('Could not refresh podcasts', error);
     } finally {
       this.refreshing.set(false);
     }
@@ -308,7 +309,7 @@ export class PodcastsStore {
     try {
       const result = await api.addFeed(url, { artworkUrl: options.artworkUrl ?? null });
       if (!result.ok) {
-        this.toasts.error(result.error.message, result.error.code);
+        this.toasts.failure(result.error);
         return false;
       }
       this.toasts.success('Subscribed', result.value.title);
@@ -317,7 +318,7 @@ export class PodcastsStore {
       if (options.select !== false) await this.selectFeed(result.value.id);
       return true;
     } catch (error) {
-      this.toasts.error('Could not add the podcast', String(error));
+      this.toasts.errorWithRetry('Could not add the podcast', error);
       return false;
     } finally {
       this.loading.set(false);
@@ -330,13 +331,13 @@ export class PodcastsStore {
     try {
       const result = await api.updateFeed(feedId, patch);
       if (!result.ok) {
-        this.toasts.error(result.error.message, result.error.code);
+        this.toasts.failure(result.error);
         return;
       }
       await this.loadFeeds();
       this.toasts.success('Show settings saved', result.value.title);
     } catch (error) {
-      this.toasts.error('Could not save show settings', String(error));
+      this.toasts.errorWithRetry('Could not save show settings', error);
     }
   }
 
@@ -346,7 +347,7 @@ export class PodcastsStore {
     try {
       const result = await api.removeFeed(feedId);
       if (!result.ok) {
-        this.toasts.error(result.error.message, result.error.code);
+        this.toasts.failure(result.error);
         return;
       }
       if (this.selectedFeedId() === feedId) await this.selectFeed(null);
@@ -354,7 +355,7 @@ export class PodcastsStore {
       await this.loadHome();
       this.toasts.push('Unsubscribed');
     } catch (error) {
-      this.toasts.error('Could not remove the show', String(error));
+      this.toasts.errorWithRetry('Could not remove the show', error);
     }
   }
 
@@ -363,7 +364,7 @@ export class PodcastsStore {
     if (!api) return;
     const result = await api.setPlayed(episode.episodeId, played);
     if (!result.ok) {
-      this.toasts.error(result.error.message, result.error.code);
+      this.toasts.failure(result.error);
       return;
     }
     const update = (entry: PodcastEpisode): PodcastEpisode =>
@@ -464,7 +465,7 @@ export class PodcastsStore {
     try {
       const result = await api.discover();
       if (!result.ok) {
-        if (!this.discovery()) this.discoveryError.set(result.error.message);
+        if (!this.discovery()) this.discoveryError.set(describeError(result.error.code, result.error.message));
         return;
       }
       this.discovery.set(result.value);
@@ -476,7 +477,7 @@ export class PodcastsStore {
         ...result.value.shelves.flatMap((shelf) => shelf.shows),
       ]);
     } catch (error) {
-      if (!this.discovery()) this.discoveryError.set(String(error));
+      if (!this.discovery()) this.discoveryError.set(describeThrown(error, 'Could not load podcast suggestions. Check your connection.'));
     } finally {
       this.discoveryLoading.set(false);
     }
@@ -490,7 +491,7 @@ export class PodcastsStore {
     try {
       const result = await this.fetchDirectoryCached(category.name);
       if (!result.ok) {
-        this.toasts.error(result.error.message, result.error.code);
+        this.toasts.failure(result.error);
         return;
       }
       this.categoryResults.set(result.value);
@@ -499,7 +500,7 @@ export class PodcastsStore {
         if (this.categoryResults() === result.value) this.categoryResults.set(list);
       });
     } catch (error) {
-      this.toasts.error('Could not load that category', String(error));
+      this.toasts.errorWithRetry('Could not load that category', error);
     } finally {
       this.categoryLoading.set(false);
     }
@@ -653,7 +654,7 @@ export class PodcastsStore {
       this.rememberEpisodes(pool);
       this.downloadPool.set(pool);
     } catch (error) {
-      this.error.set(String(error));
+      this.error.set(describeThrown(error, 'Could not load your podcasts. Please try again.'));
     } finally {
       this.downloadPoolLoading.set(false);
     }
@@ -669,7 +670,13 @@ export class PodcastsStore {
       const result = await this.fetchDirectoryCached(query);
       if (!result.ok) {
         this.searchResults.set([]);
-        this.toasts.error(result.error.message, result.error.code);
+        this.toasts.push(
+          'Podcast search is unavailable right now. Check your connection and try again.',
+          'error',
+          isCodeLike(result.error.message) ? undefined : result.error.message,
+          9000,
+          { label: 'Retry', run: () => void this.search(query) },
+        );
         return;
       }
       this.searchResults.set(result.value);
@@ -678,7 +685,7 @@ export class PodcastsStore {
         if (this.searchResults() === result.value) this.searchResults.set(list);
       });
     } catch (error) {
-      this.toasts.error('Podcast search failed', String(error));
+      this.toasts.errorWithRetry('Podcast search failed. Check your connection and try again.', error, () => void this.search(query));
     } finally {
       this.searching.set(false);
     }

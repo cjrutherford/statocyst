@@ -4,6 +4,7 @@ import type { Recommendation } from '@statocyst/recommendation';
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { LibraryStore } from '../core/library.store';
+import { DialogService } from '../core/dialog.service';
 import { FavoritesStore } from '../core/favorites.store';
 import { PlaylistsStore } from '../core/playlists.store';
 import { DownloadsStore } from '../core/downloads.store';
@@ -289,7 +290,7 @@ interface RecommendedItem {
   styles: [
     `
       :host { display: block; min-width: 0; }
-      .view { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: clamp(16px, 2vw, 26px); padding: clamp(20px, 3vw, 38px); max-width: 1480px; margin: 0 auto; animation: rise 380ms ease both; }
+      .view { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: clamp(16px, 2vw, 26px); padding: clamp(20px, 3vw, 38px); max-width: var(--content-max, 1480px); margin: 0 auto; animation: rise 380ms ease both; }
       .view__head { display: flex; flex-direction: column; gap: 4px; }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       @media (max-width: 640px) {
@@ -370,6 +371,7 @@ export class PlaylistsViewComponent {
   protected readonly history = inject(ListeningHistoryStore);
   private readonly navigation = inject(NavigationStore);
   private readonly toasts = inject(ToastStore);
+  private readonly dialogs = inject(DialogService);
 
   protected readonly favorites = this.favoritesStore.tracks;
   protected readonly recentSelection = signal<Set<string>>(new Set());
@@ -432,30 +434,30 @@ export class PlaylistsViewComponent {
     this.navigation.navigate('settings');
   }
 
-  protected saveFavorites(): void {
+  protected async saveFavorites(): Promise<void> {
     const ids = this.favoritesStore.tracks().map((t) => t.id);
     if (ids.length === 0) return;
-    const name = window.prompt('Name this playlist', 'Favorites');
-    if (!name) return;
+    const name = await this.dialogs.prompt({ title: 'Save favorites as playlist', label: 'Playlist name', value: 'Favorites' });
+    if (!name?.trim()) return;
     this.playlistsStore.create(name, ids);
     this.toasts.success('Playlist saved', name);
   }
 
-  protected saveRecentlyPlayed(): void {
+  protected async saveRecentlyPlayed(): Promise<void> {
     const ids = this.history.recentTracks().map((t) => t.id);
     if (ids.length === 0) return;
-    const name = window.prompt('Name this playlist', 'Recently played');
-    if (!name) return;
+    const name = await this.dialogs.prompt({ title: 'Save recently played', label: 'Playlist name', value: 'Recently played' });
+    if (!name?.trim()) return;
     this.playlistsStore.create(name, ids);
     this.toasts.success('Playlist saved', name);
   }
 
-  protected saveSelectedRecent(): void {
+  protected async saveSelectedRecent(): Promise<void> {
     const selected = this.recentSelection();
     const ids = this.history.recentTracks().filter((t) => selected.has(t.id)).map((t) => t.id);
     if (ids.length === 0) return;
-    const name = window.prompt('Name this playlist', `Recently played (${ids.length})`);
-    if (!name) return;
+    const name = await this.dialogs.prompt({ title: 'Save selection as playlist', label: 'Playlist name', value: `Recently played (${ids.length})` });
+    if (!name?.trim()) return;
     this.playlistsStore.create(name, ids);
     this.toasts.success('Playlist saved', name);
     this.clearRecentSelection();
@@ -482,22 +484,33 @@ export class PlaylistsViewComponent {
     this.playList(this.recommendedTracks().map((item) => item.track));
   }
 
-  protected saveRecommendations(): void {
+  protected async saveRecommendations(): Promise<void> {
     const ids = this.recommendedTracks().map((item) => item.track.id);
     if (ids.length === 0) return;
-    const name = window.prompt(
-      'Name this mix',
-      this.mixSeeds().length > 0 ? 'Mix from selection' : 'For you',
-    );
-    if (!name) return;
+    const name = await this.dialogs.prompt({
+      title: 'Save this mix',
+      label: 'Playlist name',
+      value: this.mixSeeds().length > 0 ? 'Mix from selection' : 'For you',
+    });
+    if (!name?.trim()) return;
     this.playlistsStore.create(name, ids);
     this.toasts.success('Playlist saved', name);
   }
 
-  protected createSmartPlaylist(): void {
-    const criterion = window.prompt('Filter by artist or album (leave blank for all)', '');
-    const name = window.prompt('Name this smart playlist', criterion ? `Smart: ${criterion}` : 'Smart playlist');
-    if (!name) return;
+  protected async createSmartPlaylist(): Promise<void> {
+    const criterion = await this.dialogs.prompt({
+      title: 'New smart playlist',
+      label: 'Filter by artist or album (leave blank for all)',
+      value: '',
+      confirmLabel: 'Next',
+    });
+    if (criterion === null) return;
+    const name = await this.dialogs.prompt({
+      title: 'Name this smart playlist',
+      label: 'Playlist name',
+      value: criterion.trim() ? `Smart: ${criterion.trim()}` : 'Smart playlist',
+    });
+    if (!name?.trim()) return;
     const term = (criterion ?? '').trim().toLowerCase();
     const tracks = term
       ? this.library.tracks().filter((t) =>
@@ -505,7 +518,7 @@ export class PlaylistsViewComponent {
         )
       : [...this.library.tracks()];
     if (tracks.length === 0) {
-      window.alert('No tracks matched that filter.');
+      await this.dialogs.alert({ title: 'No matches', message: 'No tracks matched that filter.' });
       return;
     }
     this.playlistsStore.create(name, tracks.map((t) => t.id));

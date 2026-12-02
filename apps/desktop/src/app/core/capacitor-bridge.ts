@@ -972,6 +972,7 @@ export class CapacitorBridge {
       downloadQualityRaw,
       podcastAllowLocalNetworkRaw,
       podcastRefreshOnLaunchRaw,
+      hapticFeedbackRaw,
     ] = await Promise.all([
       getPref('theme'),
       getPref('density'),
@@ -985,6 +986,7 @@ export class CapacitorBridge {
       getPref('downloadQuality'),
       getPref('podcastAllowLocalNetwork'),
       getPref('podcastRefreshOnLaunch'),
+      getPref('hapticFeedback'),
     ]);
     const theme = themeRaw ?? 'system';
     const density = densityRaw ?? 'comfortable';
@@ -1011,6 +1013,7 @@ export class CapacitorBridge {
       downloadQuality,
       podcastAllowLocalNetwork: podcastAllowLocalNetworkRaw === 'true',
       podcastRefreshOnLaunch: podcastRefreshOnLaunchRaw !== 'false',
+      hapticFeedback: hapticFeedbackRaw !== 'false',
     };
     this.settingsCache = settings;
     // The native player keeps its own copy of the streaming quality. Push the stored choice
@@ -1058,6 +1061,8 @@ export class CapacitorBridge {
       await setPref('podcastAllowLocalNetwork', String(next.podcastAllowLocalNetwork));
     if (patch.podcastRefreshOnLaunch !== undefined)
       await setPref('podcastRefreshOnLaunch', String(next.podcastRefreshOnLaunch));
+    if (patch.hapticFeedback !== undefined)
+      await setPref('hapticFeedback', String(next.hapticFeedback));
     if (patch.downloadWifiOnly !== undefined || patch.downloadQuotaBytes !== undefined) {
       try {
         await (window as any).Capacitor?.Plugins?.['Statocyst']?.setDownloadPolicy?.({
@@ -1308,6 +1313,8 @@ export class CapacitorBridge {
         };
       }
     },
+    // Lyrics are desktop-only for now (follow-up: native tag/.lrc reading).
+    getLyrics: async () => ({ ok: true as const, value: null }),
     onImportProgress: (listener: (progress: ImportProgress) => void) => {
       this.importListeners.add(listener);
       this.attachNativeListeners();

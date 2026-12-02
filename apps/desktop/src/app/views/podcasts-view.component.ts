@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import type {
   PodcastDiscoveryCategory,
   PodcastEpisode,
@@ -8,6 +8,7 @@ import type {
 } from '@statocyst/contracts';
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
+import { VirtualListDirective } from '../components/virtual-list.directive';
 import { bridge } from '../core/bridge';
 import { formatDuration } from '../core/format';
 import { DownloadsStore } from '../core/downloads.store';
@@ -23,9 +24,10 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
 @Component({
   selector: 'sc-podcasts-view',
   standalone: true,
-  imports: [ArtworkComponent, IconComponent],
+  imports: [ArtworkComponent, IconComponent, VirtualListDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (active()) {
     <section class="view" aria-labelledby="podcasts-heading">
       <header class="view__head">
         <div class="view__intro">
@@ -121,6 +123,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
               </div>
             </div>
 
+            <div class="show__main">
             @if (settingsOpen()) {
               <form class="panel show-settings" (submit)="$event.preventDefault()">
                 <div class="settings-head">
@@ -244,9 +247,25 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                 <p>No episodes yet. Refresh the show to pull the feed.</p>
               </div>
             } @else {
-              <ul class="episode-list">
-                @for (episode of episodes(); track episode.id) {
-                  <li class="episode" [class.is-playing]="isCurrent(episode)">
+              <ul
+                class="episode-list"
+                scVirtualList
+                #vl="scVirtualList"
+                [count]="episodes().length"
+                [expandedIndex]="expandedIndex()"
+                [active]="active()"
+              >
+                @if (vl.window().top > 0) {
+                  <li class="episode-spacer" aria-hidden="true" [style.height.px]="vl.window().top"></li>
+                }
+                @for (episode of slice(episodes(), vl.window()); track episode.id) {
+                  <li
+                    class="episode episode--fixed"
+                    data-vl-row
+                    [attr.data-vl-expanded]="expanded() === episode.episodeId ? 'true' : null"
+                    [class.is-expanded]="expanded() === episode.episodeId"
+                    [class.is-playing]="isCurrent(episode)"
+                  >
                     <button
                       type="button"
                       class="episode__play"
@@ -344,8 +363,12 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                     </div>
                   </li>
                 }
+                @if (vl.window().bottom > 0) {
+                  <li class="episode-spacer" aria-hidden="true" [style.height.px]="vl.window().bottom"></li>
+                }
               </ul>
             }
+            </div>
           </section>
         } @else {
           <nav class="podcast-tabs" role="tablist" aria-label="Podcast sections">
@@ -498,9 +521,18 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                   </button>
                 </div>
               } @else {
-                <ul class="episode-list">
-                  @for (episode of downloadedEpisodes(); track episode.id) {
-                    <li class="episode" [class.is-playing]="isCurrent(episode)">
+                <ul
+                  class="episode-list"
+                  scVirtualList
+                  #dvl="scVirtualList"
+                  [count]="downloadedEpisodes().length"
+                  [active]="active()"
+                >
+                  @if (dvl.window().top > 0) {
+                    <li class="episode-spacer" aria-hidden="true" [style.height.px]="dvl.window().top"></li>
+                  }
+                  @for (episode of slice(downloadedEpisodes(), dvl.window()); track episode.id) {
+                    <li class="episode episode--fixed" data-vl-row [class.is-playing]="isCurrent(episode)">
                       <button
                         type="button"
                         class="episode__play"
@@ -549,6 +581,9 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                         </button>
                       </div>
                     </li>
+                  }
+                  @if (dvl.window().bottom > 0) {
+                    <li class="episode-spacer" aria-hidden="true" [style.height.px]="dvl.window().bottom"></li>
                   }
                 </ul>
               }
@@ -885,6 +920,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         }
       }
     </section>
+    }
   `,
   styles: [
     `
@@ -892,7 +928,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         display: grid;
         gap: clamp(18px, 2.4vw, 32px);
         padding: clamp(20px, 3vw, 40px);
-        max-width: 1480px;
+        max-width: var(--content-max, 1480px);
         margin: 0 auto;
         animation: rise 380ms ease both;
       }
@@ -980,6 +1016,10 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         background: rgba(56, 225, 255, 0.14);
         color: var(--cyan);
         font-size: 0.66rem;
+      }
+      :host-context([data-resolved-theme='light']) .podcast-tab__count {
+        color: var(--cyan-deep);
+        background: rgba(6, 95, 125, 0.1);
       }
       .discovery {
         display: grid;
@@ -1246,11 +1286,33 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         display: grid;
         gap: 18px;
       }
+      .show__main {
+        display: grid;
+        gap: 18px;
+        min-width: 0;
+      }
       .show__hero {
         display: grid;
         grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
         gap: clamp(16px, 3vw, 30px);
         align-items: end;
+      }
+      /* Tablet two-pane: the show header stays in a left column while episodes scroll on the right. */
+      @media (min-width: 721px) and (max-width: 1100px) {
+        .show {
+          grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+          column-gap: clamp(20px, 3vw, 32px);
+          align-items: start;
+        }
+        .show__hero {
+          grid-template-columns: minmax(0, 1fr);
+          align-items: start;
+          position: sticky;
+          top: 12px;
+        }
+        .show__hero sc-artwork {
+          max-width: 220px;
+        }
       }
       .show__copy {
         display: grid;
@@ -1375,6 +1437,28 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         padding: 10px 8px;
         border-radius: var(--radius-sm);
         border: 1px solid transparent;
+      }
+      .episode--fixed:not(.is-expanded) {
+        box-sizing: border-box;
+        height: var(--episode-h, 84px);
+        overflow: hidden;
+      }
+      .episode--fixed .episode__title {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .episode--fixed:not(.is-expanded) .episode__meta {
+        flex-wrap: nowrap;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .episode-spacer {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        pointer-events: none;
       }
       .episode:hover {
         background: var(--surface-row-hover);
@@ -1799,6 +1883,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         }
         .episode {
           grid-template-columns: auto minmax(0, 1fr);
+          --episode-h: 138px;
         }
         .episode__actions {
           grid-column: 2;
@@ -1975,6 +2060,34 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
       .featured-pick .btn {
         justify-self: start;
         margin-top: 4px;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick {
+        background: #ffffff;
+        border-color: rgba(16, 54, 92, 0.22);
+        backdrop-filter: none;
+        box-shadow: 0 8px 24px rgba(20, 50, 84, 0.12);
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick .eyebrow {
+        color: #065f7d;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick h3 {
+        color: #0a1a2c;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick__author {
+        color: #065f7d;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick__desc {
+        color: #38526c;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick .btn {
+        background: #065f7d;
+        border: 1px solid #043f52;
+        color: #ffffff;
+      }
+      :host-context([data-resolved-theme='light']) .featured-pick .btn:disabled {
+        background: #e4edf5;
+        border-color: #6b87a2;
+        color: #2f4a63;
       }
       .discovery-section-head {
         align-items: flex-end;
@@ -2175,6 +2288,24 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
           max-width: 560px;
         }
       }
+      .view > * {
+        min-width: 0;
+      }
+      .podcast-tabs {
+        max-width: 100%;
+        overflow-x: auto;
+      }
+      .discovery,
+      .discovery-hero,
+      .discovery-hero__copy,
+      .featured-pick {
+        min-width: 0;
+        max-width: 100%;
+      }
+      .discovery-hero h2,
+      .discovery-hero__lede {
+        overflow-wrap: anywhere;
+      }
       @media (max-width: 640px) {
         .discovery-hero {
           padding: 16px;
@@ -2234,6 +2365,38 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         .top-card:hover sc-artwork,
         .show-tile:hover sc-artwork {
           transform: none;
+        }
+      }
+      @media (max-width: 480px) {
+        .podcast-tabs {
+          justify-self: stretch;
+        }
+        .podcast-tab {
+          flex: 1;
+          justify-content: center;
+          padding: 7px 8px;
+        }
+        /* Input on its own row; Search spans the full width beneath it. */
+        .search-shell {
+          flex-wrap: wrap;
+          border-radius: 22px;
+          padding: 6px 8px 8px 12px;
+          row-gap: 6px;
+        }
+        .search-shell input {
+          flex: 1 1 0;
+          min-width: 0;
+        }
+        .search-shell .btn {
+          flex: 1 1 100%;
+          width: 100%;
+          justify-content: center;
+        }
+        .discovery-hero {
+          padding: 14px 12px;
+        }
+        .discovery-hints {
+          gap: 6px 12px;
         }
       }
 
@@ -2320,6 +2483,9 @@ export class PodcastsViewComponent {
   private readonly transitions = inject(ScreenTransitionService);
   private readonly toasts = inject(ToastStore);
 
+  /** False while another destination is shown; the view then renders nothing. */
+  readonly active = input(true);
+
   protected readonly tab = signal<PodcastTab>('subscribed');
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
@@ -2351,6 +2517,15 @@ export class PodcastsViewComponent {
       return true;
     });
   });
+
+  protected readonly expandedIndex = computed(() => {
+    const id = this.expanded();
+    return id === null ? -1 : this.episodes().findIndex((episode) => episode.episodeId === id);
+  });
+
+  protected slice<T>(list: readonly T[], window: { start: number; end: number }): T[] {
+    return list.slice(window.start, window.end);
+  }
 
   protected readonly subscribedUrls = computed(
     () => new Set(this.store.feeds().map((feed) => feed.feedUrl)),

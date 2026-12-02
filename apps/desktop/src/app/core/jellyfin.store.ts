@@ -32,7 +32,7 @@ export class JellyfinStore {
     return this.run(async () => {
       const result = await bridge().jellyfin.addServer(url);
       if (result.ok) this.toasts.success('Server connected', result.value.name);
-      else this.toasts.error('Could not add server', result.error.message);
+      // A failed add is reported inline by the server form (single source); no toast.
       await this.refresh();
       return result;
     });

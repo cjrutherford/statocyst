@@ -2,9 +2,11 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   HostListener,
   inject,
   signal,
+  untracked,
   ViewChild,
 } from '@angular/core';
 import type { AppInfo } from '@statocyst/contracts';
@@ -29,6 +31,7 @@ import { PodcastsStore } from './core/podcasts.store';
 import { ScreenTransitionService } from './core/screen-transition.service';
 import { SettingsStore } from './core/settings.store';
 import { ToastStore } from './core/toast.store';
+import { DialogService } from './core/dialog.service';
 import { LibraryViewComponent } from './views/library-view.component';
 import { NowPlayingViewComponent } from './views/now-playing.component';
 import { PodcastNowPlayingComponent } from './views/podcast-now-playing.component';
@@ -43,6 +46,15 @@ interface NavItem {
   id: View;
   label: string;
   icon: IconName;
+}
+
+/**
+ * Programmatic scroll restores must be instant: `.main` uses smooth scrolling,
+ * which would otherwise animate from the previous view's offset and be cut short
+ * by the focus call that follows, leaving a stray offset.
+ */
+function jumpTo(scroller: HTMLElement, top: number): void {
+  scroller.scrollTo({ top, behavior: 'instant' as ScrollBehavior });
 }
 
 @Component({
@@ -101,7 +113,6 @@ interface NavItem {
               <button
                 type="button"
                 class="nav__item"
-                [class.nav__item--desktop-only]="item.id === 'queue'"
                 [class.is-active]="navigation.view() === item.id"
                 [attr.aria-current]="navigation.view() === item.id ? 'page' : null"
                 [attr.aria-label]="item.label"
@@ -127,7 +138,7 @@ interface NavItem {
           </nav>
 
           <div class="sidebar__foot">
-            <div class="status" [attr.data-state]="playback.snapshot().state">
+            <div class="status" [attr.data-state]="activeState()">
               <span class="status__dot" aria-hidden="true"></span>
               <span class="status__text">{{ statusLabel() }}</span>
             </div>
@@ -144,15 +155,15 @@ interface NavItem {
         <main id="main-content" class="main" tabindex="-1">
           <div class="view-host">
             <div [hidden]="navigation.view() !== 'library'" [attr.inert]="navigation.view() !== 'library' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'library'"><sc-library-view #libraryView /></div>
-            <div [hidden]="navigation.view() !== 'offline'" [attr.inert]="navigation.view() !== 'offline' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'offline'"><sc-offline-view /></div>
+            <div [hidden]="navigation.view() !== 'offline'" [attr.inert]="navigation.view() !== 'offline' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'offline'"><sc-offline-view [active]="navigation.view() === 'offline'" /></div>
             <div [hidden]="navigation.view() !== 'playlists'" [attr.inert]="navigation.view() !== 'playlists' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'playlists'"><sc-playlists-view /></div>
-            <div [hidden]="navigation.view() !== 'podcasts'" [attr.inert]="navigation.view() !== 'podcasts' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'podcasts'"><sc-podcasts-view #podcastsView /></div>
+            <div [hidden]="navigation.view() !== 'podcasts'" [attr.inert]="navigation.view() !== 'podcasts' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'podcasts'"><sc-podcasts-view #podcastsView [active]="navigation.view() === 'podcasts'" /></div>
             <div [hidden]="navigation.view() !== 'settings'" [attr.inert]="navigation.view() !== 'settings' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'settings'"><sc-settings-view /></div>
             <div [hidden]="navigation.view() !== 'now'" [attr.inert]="navigation.view() !== 'now' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'now'">
-              @if (podcastNow()) { <sc-podcast-now-playing (openPodcasts)="navigate('podcasts')" (requestBack)="goBack()" /> }
+              @if (podcastNow()) { <sc-podcast-now-playing [active]="navigation.view() === 'now'" (openPodcasts)="navigate('podcasts')" (requestBack)="goBack()" /> }
               @else { <sc-now-playing (openQueue)="navigate('queue')" (requestBack)="goBack()" /> }
             </div>
-            <div [hidden]="navigation.view() !== 'queue'" [attr.inert]="navigation.view() !== 'queue' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'queue'"><sc-queue-view (openLibrary)="navigate('library')" (goBack)="goBack()" /></div>
+            <div [hidden]="navigation.view() !== 'queue'" [attr.inert]="navigation.view() !== 'queue' ? '' : null" [attr.aria-hidden]="navigation.view() !== 'queue'"><sc-queue-view [active]="navigation.view() === 'queue'" (openLibrary)="navigate('library')" (goBack)="goBack()" /></div>
           </div>
         </main>
 
@@ -168,8 +179,8 @@ interface NavItem {
       </div>
 
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        @if (playback.track(); as track) {
-          {{ playback.isPlaying() ? 'Playing' : 'Paused' }}: {{ track.title }} by {{ track.artist }}
+        @if (activeTrack(); as track) {
+          {{ activeIsPlaying() ? 'Playing' : 'Paused' }}: {{ track.title }} by {{ track.artist }}
         }
       </div>
 
@@ -183,15 +194,28 @@ interface NavItem {
 
     <sc-download-status />
 
-    <div class="toasts" aria-live="polite" aria-atomic="false">
+    <div class="toasts" [class.toasts--no-player]="navigation.view() === 'now'" aria-live="polite" aria-atomic="false">
       @for (toast of toasts.toasts(); track toast.id) {
-        <div class="toast" [class]="'toast toast--' + toast.kind" role="status">
+        <div
+          class="toast"
+          [class]="'toast toast--' + toast.kind"
+          role="status"
+          (mouseenter)="toasts.pause(toast.id)"
+          (mouseleave)="toasts.resume(toast.id)"
+          (focusin)="toasts.pause(toast.id)"
+          (focusout)="toasts.resume(toast.id)"
+        >
           <div class="toast__body">
             <span class="toast__message">{{ toast.message }}</span>
             @if (toast.detail) {
               <span class="toast__detail">{{ toast.detail }}</span>
             }
           </div>
+          @if (toast.action; as action) {
+            <button type="button" class="btn btn--quiet toast__action" (click)="toasts.dismiss(toast.id); action.run()">
+              {{ action.label }}
+            </button>
+          }
           <button
             type="button"
             class="icon-btn toast__close"
@@ -497,6 +521,11 @@ interface NavItem {
         color: var(--muted);
         overflow-wrap: anywhere;
       }
+      .toast__action {
+        flex: none;
+        min-height: 36px;
+        padding: 4px 12px;
+      }
       .toast__close {
         font-size: 0.8rem;
         opacity: 0.7;
@@ -548,7 +577,8 @@ interface NavItem {
           transform: none;
         }
       }
-      @media (max-width: 900px) {
+      /* Tablet: compact icon rail (labels stay as aria-label and tooltips) so content keeps the width. */
+      @media (max-width: 1100px) {
         .app {
           grid-template-columns: 76px minmax(0, 1fr);
         }
@@ -581,6 +611,10 @@ interface NavItem {
           bottom: calc(156px + 12px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
           max-width: none;
         }
+        /* Now Playing hides the mini player, so toasts sit just above the tab bar. */
+        .toasts--no-player {
+          bottom: calc(76px + 12px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+        }
         .sidebar {
           grid-column: 1;
           grid-row: 3;
@@ -593,9 +627,6 @@ interface NavItem {
         }
         .brand,
         .sidebar__foot {
-          display: none;
-        }
-        .nav__item--desktop-only {
           display: none;
         }
         .nav {
@@ -632,9 +663,9 @@ interface NavItem {
           grid-row: 1;
         }
       }
-      /* Now Playing already carries full transport; don't stack a mini-player over it. On a short
-         screen its controls fall below the fold, so keep the mini-player there instead. */
-      @media (max-width: 720px) and (min-height: 761px) {
+      /* Now Playing already carries full transport; don't stack a mini-player over it. Its layout
+         is compressed so the transport stays above the fold on short phones. */
+      @media (max-width: 720px) {
         .player-slot--hidden-phone {
           display: none;
         }
@@ -666,6 +697,7 @@ export class AppComponent {
   protected readonly playback = inject(PlaybackStore);
   protected readonly settingsStore = inject(SettingsStore);
   protected readonly toasts = inject(ToastStore);
+  private readonly dialogs = inject(DialogService);
   protected readonly navigation = inject(NavigationStore);
   protected readonly podcastStore = inject(PodcastsStore);
   protected readonly podcastPlayback = inject(PodcastPlaybackStore);
@@ -673,9 +705,19 @@ export class AppComponent {
     // The active track is authoritative; the podcast store's active flag can
     // lag after switching back to music.
     const track = this.playback.track();
-    if (track) return track.mediaKind === 'podcast' || track.sourceKind === 'podcast';
+    if (track && this.playback.snapshot().active) return track.mediaKind === 'podcast' || track.sourceKind === 'podcast';
     return this.podcastPlayback.active();
   });
+  /** State of whichever source (music or podcast) currently owns playback. */
+  protected readonly activeState = computed(() =>
+    this.podcastNow() ? this.podcastPlayback.snapshot().state : this.playback.snapshot().state,
+  );
+  protected readonly activeTrack = computed(() =>
+    this.podcastNow() ? (this.podcastPlayback.track() ?? this.playback.track()) : this.playback.track(),
+  );
+  protected readonly activeIsPlaying = computed(() =>
+    this.podcastNow() ? this.podcastPlayback.isPlaying() : this.playback.isPlaying(),
+  );
   private readonly transitions = inject(ScreenTransitionService);
   protected readonly bridgeAvailable = bridgeAvailable;
   private readonly audio = inject(AudioEngineService);
@@ -710,6 +752,15 @@ export class AppComponent {
     // Publish the car snapshot even when the Playlists view has never been opened.
     inject(CarSnapshotStore);
     void this.podcastStore.init();
+    // Error toasts belong to the screen that raised them; drop them on navigation.
+    let lastView = this.navigation.view();
+    effect(() => {
+      const view = this.navigation.view();
+      if (view !== lastView) {
+        lastView = view;
+        untracked(() => this.toasts.dismissErrors());
+      }
+    });
     this.setupBackButton();
     this.setupConnectivity();
     void this.bootstrap();
@@ -761,9 +812,11 @@ export class AppComponent {
     if (current !== 'now' && current !== 'queue' && main) this.destinationScroll.set(current, main.scrollTop);
     void this.transitions.go(view).then(() => {
       if (!isCurrentNavigation(view, generation, this.navigationGeneration, this.navigation.view())) return;
-      if (view !== 'now' && view !== 'queue' && main) main.scrollTop = this.destinationScroll.get(view) ?? 0;
+      if (view !== 'now' && view !== 'queue' && main) jumpTo(main, this.destinationScroll.get(view) ?? 0);
+      // The scroller is shared: Now Playing and Queue must open at the top, not at the library's offset.
+      else if (main) jumpTo(main, 0);
       queueMicrotask(() => {
-        if (this.navigation.view() === view) document.getElementById('main-content')?.focus();
+        if (this.navigation.view() === view) document.getElementById('main-content')?.focus({ preventScroll: true });
       });
     });
   }
@@ -779,10 +832,10 @@ export class AppComponent {
     if (!(await this.transitions.back())) return false;
     if (!isCurrentNavigation(target, generation, this.navigationGeneration, this.navigation.view())) return true;
     if (target && target !== 'now' && target !== 'queue' && main) {
-      main.scrollTop = this.destinationScroll.get(target) ?? 0;
+      jumpTo(main, this.destinationScroll.get(target) ?? 0);
     }
     queueMicrotask(() => {
-      if (isCurrentNavigation(target, generation, this.navigationGeneration, this.navigation.view())) main?.focus();
+      if (isCurrentNavigation(target, generation, this.navigationGeneration, this.navigation.view())) main?.focus({ preventScroll: true });
     });
     return true;
   }
@@ -835,7 +888,7 @@ export class AppComponent {
   }
 
   protected statusLabel(): string {
-    const state = this.playback.snapshot().state;
+    const state = this.activeState();
     switch (state) {
       case 'playing':
         return 'Playing';
@@ -854,6 +907,10 @@ export class AppComponent {
     }
   }
 
+  private activeStore(): PlaybackStore | PodcastPlaybackStore {
+    return this.podcastNow() ? this.podcastPlayback : this.playback;
+  }
+
   @HostListener('window:keydown', ['$event'])
   protected onKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
@@ -866,38 +923,47 @@ export class AppComponent {
     switch (event.key) {
       case ' ':
         event.preventDefault();
-        void this.playback.toggle();
+        void this.activeStore().toggle();
         break;
       case 'ArrowRight':
         event.preventDefault();
-        void this.playback.seekBy(5000);
+        void this.activeStore().seekBy(5000);
         break;
       case 'ArrowLeft':
         event.preventDefault();
-        void this.playback.seekBy(-5000);
+        void this.activeStore().seekBy(-5000);
         break;
       case 'n':
       case 'N':
-        void this.playback.next();
+        void this.activeStore().next();
         break;
       case 'p':
       case 'P':
-        void this.playback.previous();
+        void this.activeStore().previous();
         break;
       case 'm':
       case 'M':
-        void this.playback.toggleMute();
+        void this.activeStore().toggleMute();
         break;
       case 's':
       case 'S':
-        void this.playback.toggleShuffle();
+        if (!this.podcastNow()) void this.playback.toggleShuffle();
         break;
       case 'r':
       case 'R':
-        void this.playback.cycleRepeat();
+        if (!this.podcastNow()) void this.playback.cycleRepeat();
+        break;
+      case '?':
+        event.preventDefault();
+        void this.dialogs.shortcuts();
         break;
       case '/':
         event.preventDefault();
+        // Some layouts and synthetic keyboards report Shift+/ as '/' with shiftKey: that is '?'.
+        if (event.shiftKey) {
+          void this.dialogs.shortcuts();
+          break;
+        }
         this.navigate('library');
         setTimeout(() => document.getElementById('library-search')?.focus(), 0);
         break;

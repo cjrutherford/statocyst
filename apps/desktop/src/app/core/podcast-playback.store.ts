@@ -8,6 +8,7 @@ import type {
   Result,
 } from '@statocyst/contracts';
 import { bridge, isNativePlatform } from './bridge';
+import { SleepTimer, type SleepMode } from './sleep-timer';
 
 const EMPTY_SNAPSHOT: PlaybackSnapshot = {
   state: 'idle',
@@ -51,6 +52,12 @@ export class PodcastPlaybackStore {
 
   readonly snapshot = signal<PlaybackSnapshot>({ ...EMPTY_SNAPSHOT });
   readonly queue = signal<QueueSnapshot>({ ...EMPTY_QUEUE });
+  /** Session-only podcast sleep timer; fades and pauses, then restores volume. */
+  readonly sleep = new SleepTimer({
+    volume: () => this.snapshot().volume,
+    setVolume: (volume) => void this.command({ type: 'setVolume', volume: Math.min(1, Math.max(0, volume)) }),
+    pause: () => void this.command({ type: 'pause' }),
+  });
   readonly positionMs = signal(0);
   readonly durationMs = signal(0);
   readonly ready = signal(false);
@@ -210,6 +217,11 @@ export class PodcastPlaybackStore {
     }
   }
 
+  setSleepTimer(mode: SleepMode | null): void {
+    if (mode === null) this.sleep.cancel();
+    else this.sleep.start(mode, this.snapshot().currentEntryId);
+  }
+
   async toggle(): Promise<void> {
     const snapshot = this.snapshot();
     if (!snapshot.active) {
@@ -236,6 +248,10 @@ export class PodcastPlaybackStore {
       this.durationMs() || Number.MAX_SAFE_INTEGER,
     );
     await this.seek(target);
+  }
+
+  async toggleMute(): Promise<void> {
+    await this.command({ type: 'setMuted', muted: !this.snapshot().muted });
   }
 
   async next(): Promise<void> {
@@ -289,6 +305,7 @@ export class PodcastPlaybackStore {
         this.positionRevision += 1;
         this.positionMs.set(event.positionMs);
         this.durationMs.update((current) => event.durationMs || current);
+        this.sleep.onPosition(event.positionMs, this.durationMs());
         break;
       case 'queueChanged':
         if (event.queue.context !== 'podcast') break;
@@ -296,6 +313,7 @@ export class PodcastPlaybackStore {
         this.queue.set(event.queue);
         break;
       case 'trackChanged':
+        this.sleep.onTrackChanged(event.entry.entryId);
         break;
       case 'error':
         this.lastError.set(event.error.message);

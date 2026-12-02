@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, HostListener, inject, out
 import { ArtworkComponent } from './artwork.component';
 import { IconComponent } from './icon.component';
 import { PodcastVideoStageComponent } from './podcast-video-stage.component';
+import { ArtworkAccentStore } from '../core/artwork-accent';
+import { HapticsService } from '../core/haptics.service';
 import { PlaybackStore } from '../core/playback.store';
 import { PodcastPlaybackStore } from '../core/podcast-playback.store';
 import { NavigationStore } from '../core/navigation.store';
@@ -16,6 +18,8 @@ import { formatDuration } from '../core/format';
   template: `
     <div
       class="player"
+      [style.--np-accent-d]="accent.accent()?.dark"
+      [style.--np-accent-l]="accent.accent()?.light"
       [class.is-dragging]="dragOffset() < 0"
       [style.transform]="dragOffset() ? 'translateY(' + dragOffset() + 'px)' : null"
       (pointerdown)="onDragStart($event)"
@@ -89,7 +93,7 @@ import { formatDuration } from '../core/format';
           }
           <button
             type="button"
-            class="icon-btn"
+            class="icon-btn player__prev"
             aria-label="Previous track"
             [disabled]="idle()"
             title="Previous (P)"
@@ -118,6 +122,18 @@ import { formatDuration } from '../core/format';
             (click)="next()"
           >
             <sc-icon name="next" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn player__queue"
+            [attr.aria-label]="queueLabel()"
+            title="Queue"
+            (click)="openQueue.emit()"
+          >
+            <sc-icon name="queue" />
+            @if (queueCount() > 0) {
+              <span class="player__queue-badge" aria-hidden="true">{{ queueCount() > 99 ? '99+' : queueCount() }}</span>
+            }
           </button>
           @if (podcastMode()) {
             <button
@@ -522,6 +538,40 @@ import { formatDuration } from '../core/format';
       .range:focus-visible::-webkit-slider-thumb {
         opacity: 1;
       }
+      @media (forced-colors: active) {
+        .range {
+          forced-color-adjust: none;
+        }
+        .range::-webkit-slider-runnable-track {
+          height: 6px;
+          background: ButtonText;
+          border: 1px solid ButtonText;
+        }
+        .range::-webkit-slider-thumb {
+          width: 16px;
+          height: 16px;
+          margin-top: -6px;
+          opacity: 1;
+          background: Highlight;
+          border: 2px solid ButtonText;
+          box-shadow: none;
+        }
+        .range::-moz-range-track {
+          height: 6px;
+          background: ButtonText;
+        }
+        .range::-moz-range-thumb {
+          width: 16px;
+          height: 16px;
+          opacity: 1;
+          background: Highlight;
+          border: 2px solid ButtonText;
+        }
+        .range:focus-visible {
+          outline: 3px solid Highlight;
+          outline-offset: 3px;
+        }
+      }
       .range:disabled {
         opacity: 0.4;
         cursor: default;
@@ -537,6 +587,33 @@ import { formatDuration } from '../core/format';
       }
       .player__hairline {
         display: none;
+      }
+      .player__queue {
+        display: none;
+        position: relative;
+      }
+      .player__queue-badge {
+        position: absolute;
+        top: 2px;
+        right: 0;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: var(--cyan-deep, #1b9fd0);
+        color: #fff;
+        font-size: 0.64rem;
+        font-weight: 700;
+        line-height: 18px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      :host-context([data-resolved-theme='light']) .player {
+        --np-accent: var(--np-accent-l, var(--cyan-deep, #1b9fd0));
+      }
+      .player {
+        --np-accent: var(--np-accent-d, var(--cyan-deep, #1b9fd0));
+        transition: transform 160ms ease, --np-accent 360ms ease;
       }
       @media (max-width: 760px) {
         /* Phone mini-player: one compact row. Shuffle/repeat/seek/volume live in Now Playing and Queue. */
@@ -572,19 +649,37 @@ import { formatDuration } from '../core/format';
         .player__hairline span {
           display: block;
           height: 100%;
-          background: var(--cyan-deep, #1b9fd0);
+          background: var(--np-accent);
+        }
+        .player__queue {
+          display: inline-grid;
+          min-width: 44px;
+          min-height: 44px;
+        }
+      }
+      /* Very narrow phones: previous is one tap away in Now Playing; the title needs the room. */
+      @media (max-width: 360px) {
+        .player__prev {
+          display: none;
         }
       }
     `,
   ],
 })
 export class PlayerBarComponent {
+  private readonly haptics = inject(HapticsService);
   protected readonly playback = inject(PlaybackStore);
   protected readonly podcastPlayback = inject(PodcastPlaybackStore);
   protected readonly navigation = inject(NavigationStore);
   protected readonly native = isNativePlatform();
   protected readonly formatDuration = formatDuration;
 
+  protected readonly accent = inject(ArtworkAccentStore);
+  protected readonly queueCount = computed(() => this.playback.queue().entries.length);
+  protected readonly queueLabel = computed(() => {
+    const count = this.queueCount();
+    return count > 0 ? `Open queue, ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Open queue';
+  });
   readonly openNow = output<void>();
   readonly openPodcast = output<void>();
   readonly openQueue = output<void>();
@@ -669,6 +764,7 @@ export class PlayerBarComponent {
   protected readonly volumePercent = computed(() => this.playback.snapshot().volume * 100);
 
   protected togglePlay(): void {
+    this.haptics.light();
     void (this.podcastMode() ? this.podcastPlayback.toggle() : this.playback.toggle());
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     this.pulsing.set(true);

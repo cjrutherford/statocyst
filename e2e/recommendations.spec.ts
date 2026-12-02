@@ -88,12 +88,15 @@ test('recently played feeds playlists and the local recommendation mix', async (
     await recently.getByRole('button', { name: /Mix from selected/ }).click();
     await expect(forYou.getByText('Seeded by 1 selected track.')).toBeVisible();
 
-    // Electron's headless window does not surface JS prompts to Playwright reliably;
-    // stub the name so this still exercises the real create/save path.
-    await page.evaluate(() => {
-      window.prompt = () => 'E2E local mix';
-    });
+    // Electron has no window.prompt, so naming happens in the in-app dialog.
     await forYou.getByRole('button', { name: /Save as playlist/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save this mix' });
+    await expect(dialog).toBeVisible();
+    const nameField = dialog.getByLabel('Playlist name');
+    await expect(nameField).toBeFocused();
+    await nameField.fill('E2E local mix');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByText('E2E local mix').first()).toBeVisible();
 
     // The history is in the local catalog, so a fresh launch shows it again.
