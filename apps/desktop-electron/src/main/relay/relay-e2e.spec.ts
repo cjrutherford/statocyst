@@ -16,14 +16,17 @@ vi.mock('electron', () => ({ protocol: { handle: vi.fn(), registerSchemesAsPrivi
 /**
  * Opt-in end-to-end harness for the relay against the spikes/s3 local stack (SWAG + Pebble +
  * the plugin, on Jellyfin 10.10.7 or 12.4). Run via scripts/relay-e2e.sh, which brings the stack
- * up and down. Gated: STATOCYST_RELAY_E2E=1.
+ * up and down. Gated: STATOCYST_RELAY_E2E=1. The spikes/p2 stack (real control plane, random tunnel id) is
+ * targeted with STATOCYST_RELAY_E2E_HOST / _JF / _EDGE / _PEBBLE / _USER / _PASS (see spikes/p2/run.sh).
  */
 const RUN = process.env['STATOCYST_RELAY_E2E'] === '1';
 const JF = process.env['STATOCYST_RELAY_E2E_JF'] ?? 'http://127.0.0.1:18097';
 const EDGE = process.env['STATOCYST_RELAY_E2E_EDGE'] ?? '172.29.0.10';
 const PEBBLE = process.env['STATOCYST_RELAY_E2E_PEBBLE'] ?? '172.29.0.14';
 const MINICA = process.env['STATOCYST_RELAY_E2E_MINICA'] ?? '';
-const HOST = 'abcde12345.tunnel.localtest';
+const HOST = process.env['STATOCYST_RELAY_E2E_HOST'] ?? 'abcde12345.tunnel.localtest';
+const ADMIN_USER = process.env['STATOCYST_RELAY_E2E_USER'] ?? 'admin';
+const ADMIN_PASS = process.env['STATOCYST_RELAY_E2E_PASS'] ?? 's1-test-pass';
 const identity: ClientIdentity = { client: 'Statocyst', device: 'relay-e2e', deviceId: 'relay-e2e-1', version: '0.0.0' };
 
 class PlainCodec implements TokenCodec {
@@ -75,7 +78,7 @@ describe.skipIf(!RUN)('relay end to end (real main-process modules)', () => {
         'content-type': 'application/json',
         Authorization: 'MediaBrowser Client="e2e", Device="e2e", DeviceId="e2e", Version="1"',
       },
-      body: JSON.stringify({ Username: 'admin', Pw: 's1-test-pass' }),
+      body: JSON.stringify({ Username: ADMIN_USER, Pw: ADMIN_PASS }),
     });
     token = ((await auth.json()) as { AccessToken: string }).AccessToken;
   }, 60_000);
@@ -101,7 +104,7 @@ describe.skipIf(!RUN)('relay end to end (real main-process modules)', () => {
 
     // Everything below goes over https://<relay host>, i.e. pinned mTLS via relay.fetch.
     const base = `https://${HOST}`;
-    const auth = await authenticate(base, 'admin', 's1-test-pass', identity, relay.fetch);
+    const auth = await authenticate(base, ADMIN_USER, ADMIN_PASS, identity, relay.fetch);
     let items: Awaited<ReturnType<typeof listAudioItems>>['items'] = [];
     for (let i = 0; i < 30 && items.length === 0; i++) {
       items = (await listAudioItems(base, auth.user.id, auth.accessToken, identity, { limit: 50 }, relay.fetch)).items;
