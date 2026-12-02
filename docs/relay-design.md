@@ -1,0 +1,332 @@
+# Statocyst Relay: remote Jellyfin access without DNS or port forwarding
+
+**Status:** Design, 2026-12-02. Nothing is implemented yet. The decisions below are
+signed off. The [open items](#open-items) are operational details that don't block
+Phase 0.
+
+## Problem
+
+To play a Jellyfin library away from home today, a user has to sort out port
+forwarding, dynamic DNS, a TLS certificate and often a reverse proxy. Users behind
+carrier-grade NAT (CGNAT), which covers most mobile-broadband and many fibre ISPs,
+cannot forward ports at all. As a result, most Statocyst users only get their Jellyfin
+music on the home network.
+
+## Goal
+
+A user installs the **Statocyst Relay plugin** on their Jellyfin server, enters a
+pairing code in Statocyst, and plays their library from anywhere. They don't open
+ports, touch DNS or manage certificates, and it works behind CGNAT. **The relay never
+sees their traffic.** TLS runs end to end between the app and the plugin.
+
+### Non-goals (v1)
+
+- Video streaming. The relay is sized and priced for audio.
+- Other Jellyfin clients. Planned for later behind an opt-in toggle
+  ([Phase 4](#phases)).
+- A free direct mode. Planned for later ([Phase 4](#phases)).
+
+## Decisions
+
+| Area | Decision |
+| --- | --- |
+| Connector | Jellyfin server plugin, C# on .NET 8, for Jellyfin 10.10 and later |
+| Encryption | **End-to-end TLS from day one.** The relay forwards encrypted bytes by SNI and cannot decrypt them. The plugin terminates TLS. |
+| Edge | linuxserver.io **SWAG**, used as an nginx `stream` SNI router plus HTTPS for the relay's own API |
+| Access | Statocyst only in v1, enforced with mutual TLS (device certificates issued by the plugin). An "allow any Jellyfin client" toggle comes later. |
+| Pricing | Paid only: **$1/month or $10/year**. The annual plan is shown first, because Stripe's 30¢ + 2.9% takes about a third of each $1 charge. |
+| Free direct mode | Later phase: UPnP/NAT-PMP port mapping, dynamic DNS and certificates, reusing the same identity and mTLS machinery |
+| DNS | Cloudflare (DNS only, no proxying), used through its API for ACME DNS-01 |
+| Hosting | The owner's existing VPS (provider and traffic allowance still to be recorded, see [open items](#open-items)) |
+| Accounts | Email magic link (no passwords) |
+| Licensing | **Plugin open source**, under a GPL-compatible licence because it links Jellyfin's GPL assemblies. Relay broker and control plane closed source. |
+
+## Architecture
+
+```text
+ home network                                 relay VPS                                anywhere
+┌───────────────────────────────┐   ┌────────────────────────────────────────┐
+│ Jellyfin                      │   │ SWAG nginx :443  stream + ssl_preread   │
+│  └─ Statocyst Relay plugin    │   │  SNI api./connect.<domain> → local      │
+│     · identity key + cert     │   │      https (SWAG cert) → control plane  │
+│       for <id>.tunnel.<domain>│   │      / broker WebSocket endpoint        │
+│     · device CA (mTLS)        │wss│  SNI *.tunnel.<domain> → broker :7443   │  TLS (mTLS) ┌────────────┐
+│     · TLS termination  ═══════╪═══╪═> relay-broker                          │<════════════│ Statocyst  │
+│     · HTTP forward to Jellyfin│   │    pipes raw TLS bytes into the tunnel  │ end to end  │ app        │
+└───────────────────────────────┘   │  control-plane: accounts, pairing,      │ to plugin   └────────────┘
+                                    │    ACME via Cloudflare DNS-01, Stripe   │
+                                    └────────────────────────────────────────┘
+```
+
+Hostnames:
+- `api.<domain>` is the control plane.
+- `connect.<domain>` is the WebSocket endpoint plugins connect to.
+- `<id>.tunnel.<domain>` is a user's server. `<id>` is a random 10-character base32
+  string, never derived from the server name.
+
+### Components
+
+1. **Statocyst Relay plugin** runs inside the Jellyfin process. It:
+   - generates an **identity key** (ECDSA P-256) on first start and keeps it in the
+     plugin data directory (file mode 0600); it never leaves the server;
+   - sends a CSR (certificate signing request) for `<id>.tunnel.<domain>` to the
+     control plane, which returns a publicly trusted certificate (see
+     [Certificates](#certificates));
+   - keeps one outbound WebSocket to `wss://connect.<domain>/v1/tunnel`, with
+     keepalive and backoff reconnect;
+   - for each inbound stream, terminates TLS with .NET `SslStream` directly on the
+     tunnel stream and requires a client certificate signed by its **device CA**
+     (except on the pairing endpoint);
+   - forwards decrypted HTTP/1.1 requests to Jellyfin's local URL, adding
+     `X-Forwarded-For` with the real client IP so Jellyfin treats the request as
+     **remote** (see [threat model](#security-and-threat-model));
+   - adds a dashboard page with tunnel status, the pairing code, paired devices with
+     revoke, subscription state, bandwidth used, an on/off switch and later the
+     "allow any client" toggle;
+   - is installed from a plugin repository manifest URL.
+
+   A plugin cannot run kernel WireGuard, because Jellyfin usually runs in Docker
+   without `NET_ADMIN`, so the tunnel is a user-space WebSocket.
+
+2. **SWAG** listens on :443 with an nginx `stream` block and `ssl_preread`. It routes
+   by SNI:
+   - `api.` and `connect.` go to a local SWAG `http` server that terminates TLS with
+     SWAG's own certbot certificate;
+   - `*.tunnel.` is passed through untouched to the broker, with `proxy_protocol on`
+     so the client IP is kept.
+
+   SWAG never holds tunnel certificates or keys.
+
+3. **relay-broker** is written in Go. It:
+   - accepts plugin WebSockets authenticated by a `connectorToken`, and only for
+     connectors that are bound to an account with an active subscription;
+   - accepts raw TCP from SWAG, reads the SNI from the ClientHello without decrypting
+     anything, and opens a stream on the matching tunnel;
+   - enforces per-tunnel limits on concurrent streams, bandwidth and monthly bytes,
+     plus a per-IP connection rate;
+   - exports metrics;
+   - keeps no persistent state, so tunnels re-register after a restart.
+
+4. **control-plane** is an HTTP API on Postgres. It handles:
+   - accounts through magic-link email;
+   - Stripe Checkout and webhooks;
+   - connector registration and binding;
+   - pairing lookup;
+   - ACME orders through Cloudflare DNS-01;
+   - entitlement checks for the broker, cached for 5 minutes;
+   - CT (certificate transparency) log monitoring.
+
+5. **Statocyst client:**
+   - **Endpoints:** a new `relay` `EndpointScope` in
+     [`libs/jellyfin-client/src/lib/endpoints.ts`](../libs/jellyfin-client/src/lib/endpoints.ts),
+     ranked last (LAN → VPN → WAN → relay).
+   - **Pinning:** the plugin's identity key is pinned after pairing.
+   - **Device key and certificate storage:**
+     - Android: Keystore, non-exportable.
+     - iOS: Keychain (Secure Enclave where supported).
+     - Electron: key encrypted with `safeStorage`.
+   - **mTLS on every request path:**
+     - Electron: the existing `statocyst-media:` proxy (`proxyRemoteStream`) and main
+       process fetches use an undici `Agent` with the client certificate and the pin.
+     - Android: OkHttp and Media3 use a `KeyManager` backed by the Keystore key.
+     - iOS: `URLSession` answers the client-certificate challenge. `AVPlayer` cannot
+       present client certificates, so relay audio goes through the existing
+       loopback `LocalMediaServer` proxy (Phase 0 spike).
+   - **Bitrate:** a lower default over the relay, Opus/AAC at about 192 kbps through
+     Jellyfin transcoding, which the user can change.
+
+## Certificates
+
+The plugin owns its private key. The control plane only proves DNS control for the CA.
+
+1. The plugin sends `POST api.<domain>/v1/connectors/{id}/certificate` with a CSR for
+   `<id>.tunnel.<domain>`, authenticated with its `connectorToken`.
+2. The control plane places an ACME order with Let's Encrypt, writes
+   `_acme-challenge.<id>.tunnel.<domain>` TXT through a Cloudflare API token scoped to
+   that zone's DNS, finalises the order with the plugin's CSR, and returns the chain.
+3. The plugin renews using ARI (ACME Renewal Information) or at two thirds of the
+   lifetime, keeping the **same identity key** so device pins survive renewal.
+   Planned shorter certificate lifetimes only increase renewal frequency.
+
+**Rate limits:** Let's Encrypt allows 50 new certificates per registered domain per
+week. Mitigations, in order:
+1. Submit `tunnel.<domain>` to the **Public Suffix List**, so each `<id>.tunnel.<domain>`
+   counts as its own registered domain. This takes weeks to months, so it is filed in
+   Phase 0.
+2. Until then, request a rate-limit adjustment from Let's Encrypt.
+3. Configure a second ACME CA (ZeroSSL or Google Trust Services) as fallback.
+4. Set a CAA record naming only those CAs.
+
+**Rogue certificates:** someone holding the Cloudflare token (an attacker or the
+operator) could get a valid certificate for any tunnel. Two defences:
+- **The app pins the plugin's identity key**, established during pairing through a
+  PAKE (password-authenticated key exchange, below), so a rogue certificate is
+  rejected even though a CA trusts it.
+- The control plane watches CT logs for `*.tunnel.<domain>` certificates it did not
+  order and alerts on them.
+
+## Pairing
+
+The plugin dashboard shows a 10-character code, for example `K7QD-M2X9PW`, valid for
+10 minutes and single-use:
+
+| Part | Length | Seen by relay? | Purpose |
+| --- | --- | --- | --- |
+| Lookup | 4 chars | Yes | The control plane finds the pending connector |
+| Secret | 6 chars (30 bits) | **No** | PAKE password between app and plugin |
+
+Flow:
+
+1. **Account.** The user signs in to Statocyst with a magic link and subscribes
+   through Stripe Checkout in the system browser.
+2. **Bind.** The app sends the lookup part to the control plane. The control plane
+   binds the connector to the account, assigns `<id>.tunnel.<domain>` and tells the
+   plugin over the tunnel's control stream. The plugin obtains its certificate, and
+   the broker now lets the tunnel serve traffic.
+3. **Device pairing.**
+   - The app opens TLS to `<id>.tunnel.<domain>` (server-auth only).
+   - It runs a **PAKE (CPace or SPAKE2) keyed with the secret part and bound to the
+     TLS exporter**, against the plugin's pairing endpoint.
+   - Success proves that no one is in the middle and that the user can read the
+     plugin dashboard. The relay never sees the secret, and an attacker gets one
+     online guess per attempt.
+   - The plugin allows 5 attempts per code and then rotates it.
+4. **Certificates.** Inside the PAKE-confirmed channel:
+   - the app sends a CSR for its device key, and the plugin signs it with its device
+     CA (1-year validity, renewed silently while paired);
+   - the app records the plugin's identity public key as its pin.
+5. **Jellyfin sign-in.** The app signs in to Jellyfin (Quick Connect or password)
+   over mTLS. From here on, every connection presents the device certificate and
+   checks the pin.
+
+Revoking a device in the plugin dashboard adds it to the plugin's revocation list and
+closes its connections immediately.
+
+## Request path
+
+```text
+app ──TLS ClientHello (SNI <id>.tunnel.<domain>)──> SWAG :443 (ssl_preread, passthrough)
+   → broker :7443 (PROXY protocol: client IP) → parses SNI → stream on <id>'s tunnel
+   → plugin: SslStream handshake — server cert for <id>, requires a device cert
+   → decrypted HTTP/1.1 → adds X-Forwarded-For → Jellyfin local URL → response streamed back
+```
+
+Range requests pass through untouched, so seeking works. Keep-alive connections carry
+many requests per TLS session, so the handshake cost is paid once.
+
+## Tunnel protocol (v1)
+
+The tunnel is a single WebSocket of binary frames. Data streams carry **opaque TLS
+bytes**, so the broker cannot interpret them.
+
+```text
+frame = type:u8 | streamId:u32 | length:u32 | payload
+```
+
+| Type | Direction | Payload |
+| --- | --- | --- |
+| `HELLO` | plugin → broker | protocol version, connectorToken, plugin and Jellyfin versions |
+| `OPEN` | broker → plugin | client IP and port (from PROXY protocol) |
+| `DATA` | both | at most 64 KiB of raw bytes |
+| `END` / `RST` | both | half-close / abort with reason code |
+| `CREDIT` | both | flow-control window grant (starts at 256 KiB per stream) |
+| `CTRL` | both, stream 0 | JSON control messages: bind notice, certificate ready, entitlement change, `GOAWAY` |
+| `PING` / `PONG` | both | sent every 20 s; the tunnel is dropped after 3 missed |
+
+- Credit-based flow control stops one fast download from starving the other streams,
+  and lets a slow mobile client push back all the way to Jellyfin.
+- There is a limit of 32 concurrent streams per tunnel.
+- The plugin only forwards to its configured Jellyfin base URL and rejects
+  absolute-form targets, `CONNECT`, and paths outside Jellyfin's base path.
+
+## Security and threat model
+
+| Threat | Mitigation |
+| --- | --- |
+| Relay operator or compromised relay reads tokens or audio | Impossible by design: TLS ends at the plugin, and the broker only sees SNI, byte counts and timing. |
+| Relay or CA-trusted rogue certificate used to intercept (MITM) | The app pins the plugin's identity key from the PAKE-confirmed pairing. A CT monitor catches certificates the control plane didn't order. |
+| Relay pairs its own device using the code it saw | It only sees the lookup part. The secret part goes only to the plugin, through a PAKE. |
+| Anyone on the internet reaches `<id>.tunnel.<domain>` | The plugin requires a device certificate before any Jellyfin request (v1). Random ids, per-IP connection rate limits at the broker, and fail2ban on repeated handshake failures. |
+| **Relay traffic treated as LAN by Jellyfin** | The plugin's requests reach Jellyfin from loopback, so without care Jellyfin may skip LAN-only rules or "Allow remote connections = off". The plugin sends `X-Forwarded-For: <client ip>` and documents adding loopback to Jellyfin's KnownProxies, or sends requests to Jellyfin's non-loopback address. **This is a Phase 0 exit test:** a relayed request must be classified as remote. |
+| Stolen `connectorToken` | It can register the tunnel but cannot decrypt traffic or impersonate the server: it has no identity key, and pins stop a new key. It can be rotated from the dashboard. |
+| Stolen device certificate | The user revokes it in the plugin dashboard. The key is non-exportable on mobile. |
+| Compromised Cloudflare token | Scoped to a single zone, kept only on the control plane, and rotated on schedule. Pins and the CT monitor limit the damage. |
+| Brute-forcing Jellyfin logins (once "allow any client" exists) | The plugin rate-limits `/Users/AuthenticateByName` itself, since the broker can no longer see paths. Jellyfin's own lockout still applies. |
+| Abuse: proxying arbitrary content | The plugin only forwards to Jellyfin, accounts are paid, there is a monthly byte cap, and tunnels can be suspended. |
+| Malicious frames sent to the plugin | Strict frame validation: lengths, stream ids, at most 16 KiB of HTTP headers, and the single-target rule. |
+
+## Capacity and cost model
+
+| Usage | Bitrate | Per user per month (2 h/day) |
+| --- | --- | --- |
+| Opus/AAC over relay (default) | 192 kbps | ~5.2 GB |
+| MP3 320 | 320 kbps | ~8.6 GB |
+| FLAC passthrough | ~1000 kbps | ~27 GB |
+
+- **Rule of thumb:** each 1 TB of monthly VPS traffic supports about 110–190 typical
+  users. CPU is not the bottleneck, because the broker only copies bytes; TLS work
+  happens on the user's server.
+- **Fair-use cap:** 50 GB/month per tunnel, shown in the plugin and app. Above the cap
+  the app's default bitrate drops to 128 kbps instead of a hard stop.
+- **Revenue:** about $0.67 net per monthly subscriber and about $9.41 per annual one.
+  Bandwidth per user costs cents on most VPS plans, so payment fees and support time
+  are the main costs.
+- **Scaling trigger:** when monthly traffic reaches 70% of the VPS allowance, or
+  concurrent streams exceed what a load test shows the box can handle, add a second
+  node. Plugins pick a node from a list served by the control plane.
+
+## Operations
+
+- **Deploy:** one Docker Compose stack (SWAG, broker, control plane, Postgres) on the
+  existing VPS. Postgres backups go off-box nightly.
+- **Health:** Prometheus metrics (tunnels, streams, bytes, handshake failures,
+  entitlement denials). Alerts on tunnel churn, ACME failures and CT anomalies.
+- **Upgrades:** the broker sends `GOAWAY` to drain tunnels, and plugins reconnect
+  within seconds.
+- **Data kept:**
+  - account email
+  - Stripe customer id
+  - connector ids and hostnames
+  - monthly byte counters
+  - CT and ACME logs
+
+  No library metadata, request paths or traffic contents, which the relay cannot see.
+- **Email:** transactional email for magic links and billing goes through a provider
+  such as Postmark or SES. The choice is still open.
+
+## Phases
+
+| Phase | Scope | Exit criteria |
+| --- | --- | --- |
+| **0. Spikes (2–3 wk)** | Plugin skeleton on Jellyfin 10.10/10.11. `SslStream` over a tunnel stream, forwarding to Jellyfin with `X-Forwarded-For`. SWAG `stream` + `ssl_preread` + PROXY protocol on the VPS. ACME via Cloudflare DNS-01 with a plugin CSR. PAKE libraries for C#, TypeScript (Electron), Kotlin and Swift. iOS `AVPlayer` through the loopback proxy with mTLS. **File the Public Suffix List request.** | A relayed request is classified as remote by Jellyfin. The plugin serves a valid certificate through passthrough. Same PAKE test vectors pass on all four platforms. |
+| **1. Proof of concept** | Broker and tunnel protocol, manual binding (CLI), device pairing with PAKE + mTLS, Statocyst desktop `relay` endpoint with pinning | Desktop plays and seeks a FLAC track through the relay from a CGNAT network. The broker host cannot read any request (checked with a capture). |
+| **2. Product** | Control plane with magic links, Stripe ($1/mo, $10/yr), pairing codes, entitlements, plugin dashboard, Android and iOS clients, limits, plugin repo manifest, open-source plugin repo | Paid sign-up to playback in under 5 minutes. e2e test against a fixture Jellyfin. |
+| **3. Hardening** | CT monitoring, fail2ban rules, abuse tooling, metrics and alerts, token rotation, privacy policy update, load test, external security review of pairing and plugin | 500 concurrent streams on one node within the targets. Security review findings closed. |
+| **4. Later** | "Allow any Jellyfin client" toggle (with plugin-side auth rate limiting). **Free direct mode:** UPnP/NAT-PMP on the plugin, `<id>.direct.<domain>` DNS updated by the control plane, a second SAN on the same certificate, same pins and mTLS, ranked above relay. Optional NAT hole-punching. | — |
+
+## Alternatives considered
+
+- **TLS terminated at SWAG.** Simpler, but the relay could read tokens and audio.
+  Rejected in favour of end-to-end encryption.
+- **Bearer tokens at the edge instead of mTLS.** The edge can't see headers under
+  end-to-end TLS, and bearer tokens leak more easily than non-exportable keys.
+  Rejected.
+- **WireGuard hub with a sidecar connector.** Needs `NET_ADMIN` and a separate
+  container rather than a plugin. Kept as a fallback if the plugin route fails
+  Phase 0.
+- **Tailscale.** Free and works well, but needs a VPN on every device. It will be
+  documented as the free alternative until direct mode ships.
+- **Cloudflare Tunnel or ngrok.** These terminate TLS at a third party, which breaks
+  the end-to-end requirement, and ngrok's per-user cost exceeds the price.
+
+## Open items
+
+These need answers before or during Phase 0 but don't change the design:
+
+1. Relay domain name. `tunnel.<domain>` goes to the Public Suffix List, so it should be
+   a domain dedicated to the relay.
+2. VPS provider, specs and monthly traffic allowance, to finalise the capacity numbers.
+3. Transactional email provider.
+4. Plugin licence: MIT or GPL-3.0. Both are compatible with Jellyfin's GPL.
+5. Final pairing code format and length after the PAKE library spike, plus whether to
+   add a QR code for mobile.
