@@ -26,6 +26,8 @@ export interface JellyfinServiceOptions {
   identity: ClientIdentity;
   codec: TokenCodec;
   logger: Logger;
+  /** Routes relay-host requests through the pinned mTLS agent; defaults to the platform fetch. */
+  fetchImpl?: typeof fetch;
 }
 
 function ok<T>(value: T): JellyfinResult<T> {
@@ -90,6 +92,10 @@ function toTrackUpsert(item: JellyfinAudioItem, sourceId: string, jellyfinId: st
 export class JellyfinService {
   constructor(private readonly options: JellyfinServiceOptions) {}
 
+  private get fetchImpl(): typeof fetch | undefined {
+    return this.options.fetchImpl;
+  }
+
   async listServers(): Promise<JellyfinServerView[]> {
     const [servers, accounts] = await Promise.all([
       this.options.database.listJellyfinServers(),
@@ -125,7 +131,7 @@ export class JellyfinService {
     const normalized = normalizeBaseUrl(url);
     if (!normalized) return fail('INVALID_URL', 'The server URL is not valid');
     try {
-      const info = await discover(normalized);
+      const info = await discover(normalized, undefined, this.fetchImpl);
       const server = await this.options.database.upsertJellyfinServer({
         url: info.baseUrl,
         name: info.name,
@@ -157,7 +163,7 @@ export class JellyfinService {
           (candidate) => candidate.url === normalized,
         ) ?? null;
       if (!server) {
-        const info = await discover(normalized);
+        const info = await discover(normalized, undefined, this.fetchImpl);
         server = await this.options.database.upsertJellyfinServer({
           url: info.baseUrl,
           name: info.name,
@@ -166,7 +172,7 @@ export class JellyfinService {
         });
       }
 
-      const auth = await authenticate(normalized, username, password, this.options.identity);
+      const auth = await authenticate(normalized, username, password, this.options.identity, this.fetchImpl);
 
       // Endpoint identity pin: the login response's ServerId must match the
       // id observed at discovery. Never reuse credentials across identities.
@@ -206,14 +212,14 @@ export class JellyfinService {
     const normalized = normalizeBaseUrl(url);
     if (!normalized) return fail('INVALID_URL', 'The server URL is not valid');
     try {
-      const info = await discover(normalized);
+      const info = await discover(normalized, undefined, this.fetchImpl);
       await this.options.database.upsertJellyfinServer({
         url: info.baseUrl,
         name: info.name,
         jellyfinId: info.id,
         version: info.version,
       });
-      const init = await initiateQuickConnect(normalized, this.options.identity);
+      const init = await initiateQuickConnect(normalized, this.options.identity, this.fetchImpl);
       return ok(init);
     } catch (error) {
       return fail(mapError(error).code, mapError(error).message);
@@ -224,7 +230,7 @@ export class JellyfinService {
     const normalized = normalizeBaseUrl(url);
     if (!normalized) return fail('INVALID_URL', 'The server URL is not valid');
     try {
-      const status = await quickConnectStatus(normalized, secret, this.options.identity);
+      const status = await quickConnectStatus(normalized, secret, this.options.identity, this.fetchImpl);
       return ok({ authenticated: status.authenticated });
     } catch (error) {
       return fail(mapError(error).code, mapError(error).message);
@@ -238,7 +244,7 @@ export class JellyfinService {
     if (!server) return fail('NOT_FOUND', 'The server must be discovered first');
 
     try {
-      const auth = await authenticateWithQuickConnect(normalized, secret, this.options.identity);
+      const auth = await authenticateWithQuickConnect(normalized, secret, this.options.identity, this.fetchImpl);
       if (auth.serverId !== server.jellyfinId) {
         return fail('IDENTITY_MISMATCH', 'The server identity changed since it was discovered');
       }
@@ -296,7 +302,7 @@ export class JellyfinService {
         const page = await listAudioItems(server.url, account.userId, token, this.options.identity, {
           startIndex,
           limit: pageSize,
-        });
+        }, this.fetchImpl);
         fetched += page.items.length;
         for (const item of page.items) {
           const result = await this.options.database.upsertTrack(toTrackUpsert(item, source.id, server.jellyfinId));

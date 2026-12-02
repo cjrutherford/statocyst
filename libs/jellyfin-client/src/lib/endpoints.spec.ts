@@ -61,4 +61,29 @@ describe('endpoint resilience', () => {
     const next = nextEndpoint('https://192.168.1.10:8096', candidates);
     expect(next?.url).toBe('https://vpn.example.com');
   });
+
+  it('ranks the relay scope after every direct scope', () => {
+    const { ranked } = rankEndpoints([
+      { url: 'https://abcde12345.tunnel.example.net', scope: 'relay' },
+      { url: 'https://music.example.com', scope: 'wan' },
+      { url: 'https://vpn.example.com', scope: 'vpn' },
+      { url: 'https://192.168.1.10:8096', scope: 'lan' },
+    ]);
+    expect(ranked.map((entry) => entry.scope)).toEqual(['lan', 'vpn', 'wan', 'relay']);
+  });
+
+  it('selects the relay only when it is the sole usable endpoint', () => {
+    const relay = { url: 'https://abcde12345.tunnel.example.net', scope: 'relay' as const };
+    expect(selectEndpoint([relay])?.scope).toBe('relay');
+    expect(selectEndpoint([relay, { url: 'https://music.example.com', scope: 'wan' }])?.scope).toBe('wan');
+    expect(nextEndpoint('https://music.example.com', [relay, { url: 'https://music.example.com', scope: 'wan' }])?.url).toBe(
+      'https://abcde12345.tunnel.example.net',
+    );
+  });
+
+  it('never offers a plain-HTTP relay endpoint', () => {
+    const { ranked, rejected } = rankEndpoints([{ url: 'http://abcde12345.tunnel.example.net', scope: 'relay' }]);
+    expect(ranked).toEqual([]);
+    expect(rejected[0]?.reason).toBe('INSECURE');
+  });
 });

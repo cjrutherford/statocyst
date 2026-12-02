@@ -40,6 +40,10 @@ export const CHANNELS = {
   jellyfinQuickConnectLogin: 'jellyfin:quick-connect-login',
   jellyfinEncryptionAvailable: 'jellyfin:encryption-available',
 
+  relayPair: 'relay:pair',
+  relayStatus: 'relay:status',
+  relayUnpair: 'relay:unpair',
+
   podcastListFeeds: 'podcast:list-feeds',
   podcastAddFeed: 'podcast:add-feed',
   podcastUpdateFeed: 'podcast:update-feed',

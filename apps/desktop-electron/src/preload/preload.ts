@@ -19,6 +19,8 @@ import {
   type JellyfinQuickConnectInit,
   type JellyfinResult,
   type JellyfinServerView,
+  type RelayResult,
+  type RelayStatus,
   type JellyfinSyncSummary,
   type LibraryStats,
   type TrackLyrics,
@@ -154,6 +156,12 @@ const bridge: StatocystBridge = {
       >,
     encryptionAvailable: () =>
       ipcRenderer.invoke(CHANNELS.jellyfinEncryptionAvailable) as Promise<boolean>,
+  },
+  relay: {
+    pair: (host: string, code: string, deviceName: string) =>
+      ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
+    status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
+    unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
   },
   podcast: {
     listFeeds: () =>

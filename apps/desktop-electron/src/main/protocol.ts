@@ -80,6 +80,8 @@ export interface ProtocolOptions {
   lookupPodcastArtwork?: (filename: string) => Promise<string | null>;
   /** Whether podcast enclosure hosts on the local network may be proxied. */
   allowLocalNetwork?: () => boolean;
+  /** Fetch for upstream requests; routes relay-host URLs through the pinned mTLS agent. */
+  fetchImpl?: typeof fetch;
 }
 
 function artTargetFromUrl(
@@ -240,10 +242,11 @@ function tapThroughput(
 async function proxyRemoteArt(
   remote: JellyfinRemoteTrack,
   identity?: ClientIdentity,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   let upstream: Response;
   try {
-    upstream = await fetch(
+    upstream = await fetchImpl(
       `${remote.serverUrl}/Items/${encodeURIComponent(remote.itemId)}/Images/Primary?maxHeight=512&quality=90`,
       { headers: { Authorization: remoteAuthorization(identity, remote.token) }, redirect: 'manual', signal: AbortSignal.timeout(30_000) },
     );
@@ -303,6 +306,7 @@ export function registerProtocols(options: ProtocolOptions): ProtocolMeter {
     if (track.remote) {
       return proxyRemoteStream(track.remote, request, options.remoteIdentity, meter, {
         allowLocalNetwork: options.allowLocalNetwork,
+        fetchImpl: options.fetchImpl,
       });
     }
 
@@ -387,7 +391,7 @@ export function registerProtocols(options: ProtocolOptions): ProtocolMeter {
 
     if (!track.artworkPath) {
       if (track.remote && track.remote.kind !== 'podcast') {
-        return proxyRemoteArt(track.remote, options.remoteIdentity);
+        return proxyRemoteArt(track.remote, options.remoteIdentity, options.fetchImpl);
       }
       return new Response('Artwork not found', { status: 404 });
     }

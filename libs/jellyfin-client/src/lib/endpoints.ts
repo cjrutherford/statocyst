@@ -3,7 +3,12 @@ import {
   normalizeBaseUrl,
 } from './jellyfin-client';
 
-export type EndpointScope = 'lan' | 'vpn' | 'wan';
+/**
+ * `relay` is the Statocyst Relay tunnel endpoint (mTLS + pinned identity). It
+ * ranks after every direct scope: a reachable LAN/VPN/WAN server is always
+ * preferred, the relay is the fallback when none is.
+ */
+export type EndpointScope = 'lan' | 'vpn' | 'wan' | 'relay';
 
 export interface EndpointCandidate {
   /** Base URL, with or without a trailing slash. */
@@ -26,11 +31,11 @@ export interface EndpointSelection {
 export interface SelectEndpointOptions {
   /** Plain HTTP is only permitted for loopback fixtures (default true). */
   allowInsecureLoopback?: boolean;
-  /** Priority order for scopes; defaults to LAN → VPN → WAN. */
+  /** Priority order for scopes; defaults to LAN → VPN → WAN → relay. */
   scopePriority?: readonly EndpointScope[];
 }
 
-const DEFAULT_PRIORITY: readonly EndpointScope[] = ['lan', 'vpn', 'wan'];
+const DEFAULT_PRIORITY: readonly EndpointScope[] = ['lan', 'vpn', 'wan', 'relay'];
 
 /**
  * Orders endpoint candidates by validation and reachability class (ADR-004).

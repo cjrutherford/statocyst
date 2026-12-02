@@ -397,6 +397,48 @@ export interface JellyfinBridge {
   encryptionAvailable(): Promise<boolean>;
 }
 
+/** Why a relay pairing or status call failed. Mirrors PROTOCOL.md plus transport failures. */
+export type RelayErrorCode =
+  | 'invalid_input'
+  | 'wrong_code'
+  | 'code_refused'
+  | 'pin_mismatch'
+  | 'bad_request'
+  | 'csr_invalid'
+  | 'csr_key_unsupported'
+  | 'csr_key_mismatch'
+  | 'tls_failed'
+  | 'unreachable'
+  | 'timeout'
+  | 'protocol_error'
+  | 'storage_unavailable'
+  | 'internal_error';
+
+export interface RelayError {
+  code: RelayErrorCode;
+  message: string;
+}
+
+export type RelayResult<T> = { ok: true; value: T } | { ok: false; error: RelayError };
+
+/** What the renderer may know about the paired relay. Never includes key material. */
+export interface RelayStatus {
+  paired: boolean;
+  relayHost: string | null;
+  deviceId: string | null;
+  deviceName: string | null;
+  /** Hex SHA-256 of the pinned plugin identity key. */
+  pluginSpkiSha256: string | null;
+  pairedAt: string | null;
+  certNotAfter: string | null;
+}
+
+export interface RelayBridge {
+  pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>>;
+  status(): Promise<RelayStatus>;
+  unpair(): Promise<RelayStatus>;
+}
+
 export interface ElectronBridgeError {
   code: string;
   message: string;
@@ -414,6 +456,8 @@ export interface StatocystBridge {
   engine: EngineBridge;
   settings: SettingsBridge;
   jellyfin: JellyfinBridge;
+  /** Statocyst Relay pairing. Absent on hosts without relay support. */
+  relay?: RelayBridge;
   /** Podcast library and discovery. Absent on hosts without podcast support. */
   podcast?: PodcastBridge;
   downloads: DownloadsBridge;

@@ -12,6 +12,8 @@ import { isAppNavigation } from './navigation';
 import { registerIpc, type IpcContext } from './ipc';
 import { JellyfinService } from './jellyfin-service';
 import { SafeStorageTokenCodec } from './credential-store';
+import { devOverrides, RelayService } from './relay/service';
+import { RelayStore } from './relay/store';
 import { LibraryService } from './library-service';
 import { DownloadService } from './download-service';
 import { CacheManager } from './cache-manager';
@@ -154,11 +156,25 @@ async function startServices(): Promise<IpcContext> {
     version: app.getVersion(),
   };
 
+  // Statocyst Relay: pairing state and the pinned mTLS transport. Plaintext storage and the extra
+  // trust root / resolver exist for test stacks only and are ignored in packaged builds.
+  const relay = new RelayService({
+    store: new RelayStore({
+      path: join(dataDirectory, 'relay.json'),
+      codec: new SafeStorageTokenCodec(),
+      allowPlaintext: !app.isPackaged && process.env['STATOCYST_RELAY_PLAINTEXT'] === '1',
+    }),
+    logger,
+    overrides: devOverrides(process.env, app.isPackaged),
+  });
+  await relay.init();
+
   const jellyfin = new JellyfinService({
     database: db,
     identity: jellyfinIdentity,
     codec: new SafeStorageTokenCodec(),
     logger,
+    fetchImpl: relay.fetch,
   });
 
   const credentialCodec = new SafeStorageTokenCodec();
@@ -231,6 +247,7 @@ async function startServices(): Promise<IpcContext> {
     resolveRemoteTrack: (sourceId) => jellyfin.resolveRemoteTrack(sourceId),
     resolveDirectMedia,
     allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
+    fetchImpl: relay.fetch,
   });
 
   cache = new CacheManager({
@@ -241,6 +258,7 @@ async function startServices(): Promise<IpcContext> {
     getBudgetBytes: () => settings.get().cacheBudgetBytes,
     resolveRemoteTrack: (sourceId) => jellyfin.resolveRemoteTrack(sourceId),
     resolveDirectMedia,
+    fetchImpl: relay.fetch,
   });
 
   // Artwork, downloads and cache are created on demand.
@@ -259,6 +277,7 @@ async function startServices(): Promise<IpcContext> {
     playback,
     settings,
     jellyfin,
+    relay,
     podcast: podcastService,
     downloads: downloads!,
     cache: cache!,
@@ -268,6 +287,7 @@ async function startServices(): Promise<IpcContext> {
   };
 
   const protocolMeter = registerProtocols({
+    fetchImpl: relay.fetch,
     allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
     lookupTrack: async (trackId, form) => {
       const track = await db.getTrack(trackId).catch(() => null);

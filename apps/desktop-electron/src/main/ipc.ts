@@ -29,6 +29,7 @@ import type { PlaybackService } from './playback-service';
 import type { SettingsService } from './settings-service';
 import type { JellyfinService } from './jellyfin-service';
 import type { PodcastService } from './podcast-service';
+import type { RelayService } from './relay/service';
 
 export interface IpcContext {
   getWindow: () => BrowserWindow | null;
@@ -41,6 +42,7 @@ export interface IpcContext {
   playback: PlaybackService;
   settings: SettingsService;
   jellyfin: JellyfinService;
+  relay: RelayService;
   podcast: PodcastService;
   downloads: DownloadService;
   cache: CacheManager;
@@ -391,6 +393,13 @@ export function registerIpc(context: IpcContext): void {
     const input = (args ?? {}) as { url?: unknown; secret?: unknown };
     return context.jellyfin.loginWithQuickConnect(String(input.url ?? ''), String(input.secret ?? ''));
   });
+
+  handle(CHANNELS.relayPair, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.relay.pair(String(input['host'] ?? ''), String(input['code'] ?? ''), String(input['deviceName'] ?? ''));
+  });
+  handle(CHANNELS.relayStatus, () => context.relay.status());
+  handle(CHANNELS.relayUnpair, () => context.relay.unpair());
 
   handle(CHANNELS.jellyfinEncryptionAvailable, () => context.jellyfin.encryptionAvailable());
 
