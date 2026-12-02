@@ -46,6 +46,8 @@ export interface Settings {
   podcastAllowLocalNetwork: boolean;
   /** Refresh due podcast feeds after the app becomes interactive. */
   podcastRefreshOnLaunch: boolean;
+  /** Native haptic feedback on play/pause, favorites and the sleep timer. Default on; mobile only. */
+  hapticFeedback: boolean;
   /** Video presentation preference; absent on older hosts means auto. */
   videoPreference?: 'auto' | 'audio-only' | 'ask';
 }
@@ -161,6 +163,17 @@ export interface ImportProgress {
   currentPath: string | null;
 }
 
+/** One synced lyric line; `timeMs` is when it starts. */
+export interface LyricLine {
+  timeMs: number;
+  text: string;
+}
+
+/** Lyrics resolved on demand for a library track. Absent lyrics are `null`, not an error. */
+export type TrackLyrics =
+  | { kind: 'synced'; lines: LyricLine[]; source: 'embedded' | 'sidecar' }
+  | { kind: 'plain'; text: string; source: 'embedded' | 'sidecar' };
+
 export interface LibraryBridge {
   pickFiles(): Promise<ImportSummary>;
   pickFolder(): Promise<ImportSummary>;
@@ -171,6 +184,8 @@ export interface LibraryBridge {
   reanalyzeArtwork(): Promise<{ cleared: number; generation: number }>;
   stats(): Promise<LibraryStats>;
   removeTrack(trackId: string): Promise<Result<{ removed: boolean }>>;
+  /** Embedded or sidecar `.lrc` lyrics for a local track; `null` when none (always `null` on mobile). */
+  getLyrics(trackId: string): Promise<Result<TrackLyrics | null>>;
   onImportProgress(listener: (progress: ImportProgress) => void): () => void;
   cancelImport(): Promise<void>;
 }

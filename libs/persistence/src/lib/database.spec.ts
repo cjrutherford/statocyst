@@ -477,6 +477,22 @@ describe('podcast catalog', () => {
     await db.close();
   });
 
+  it('round-trips inline chapters on an episode', async () => {
+    const { db } = await open();
+    const feed = await seedFeed(db);
+    const [saved] = await db.savePodcastEpisodes(feed.id, [
+      episodeInput({
+        feedId: feed.id,
+        inlineChapters: [{ startMs: 62_500, title: 'Cold open', imageUrl: null, url: 'https://x.test/a' }],
+      }),
+    ]);
+    const stored = await db.getPodcastEpisode(saved.episodeId);
+    expect(stored?.inlineChapters).toEqual([
+      { startMs: 62_500, title: 'Cold open', imageUrl: null, url: 'https://x.test/a' },
+    ]);
+    await db.close();
+  });
+
   it('removes a feed, its episodes and their media rows without orphans', async () => {
     const { db } = await open();
     const feed = await seedFeed(db);

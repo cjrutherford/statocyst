@@ -1,5 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { MediaForm, PodcastEnclosure } from '@statocyst/contracts';
+import { chaptersFromPodlove } from './chapters';
 import { PodcastParseError } from './errors';
 import { decodeEntities, extractLinks, stripHtml } from './text';
 import type { ParsedPodcastEpisode, ParsedPodcastFeed, ParsePodcastFeedOptions } from './types';
@@ -307,9 +308,22 @@ function parseRssItem(
     imageUrl: resolveOptionalHttpUrl(image, baseUrl),
     explicit: parseExplicit(textOf(item['itunes:explicit'])) ?? context.feedExplicit,
     chaptersUrl: resolveOptionalHttpUrl(attribute(item['podcast:chapters'], 'url'), baseUrl),
+    inlineChapters: inlineChapters(item, baseUrl),
     transcriptUrl: resolveOptionalHttpUrl(attribute(transcript, 'url'), baseUrl),
     transcriptType: attribute(transcript, 'type') ?? null,
   };
+}
+
+function inlineChapters(node: Record<string, unknown>, baseUrl: string) {
+  const raws = asArray(node['psc:chapters']).flatMap((container) =>
+    asArray(asObject(container)?.['psc:chapter']).map((chapter) => ({
+      start: attribute(chapter, 'start'),
+      title: attribute(chapter, 'title'),
+      href: resolveOptionalHttpUrl(attribute(chapter, 'href'), baseUrl) ?? undefined,
+      image: resolveOptionalHttpUrl(attribute(chapter, 'image'), baseUrl) ?? undefined,
+    })),
+  );
+  return chaptersFromPodlove(raws);
 }
 
 function parseAtomEntry(
@@ -377,6 +391,7 @@ function parseAtomEntry(
     imageUrl: resolveOptionalHttpUrl(image, baseUrl),
     explicit: parseExplicit(textOf(entry['itunes:explicit'])) ?? context.feedExplicit,
     chaptersUrl: resolveOptionalHttpUrl(attribute(entry['podcast:chapters'], 'url'), baseUrl),
+    inlineChapters: inlineChapters(entry, baseUrl),
     transcriptUrl: resolveOptionalHttpUrl(attribute(transcript, 'url'), baseUrl),
     transcriptType: attribute(transcript, 'type') ?? null,
   };

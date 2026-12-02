@@ -1,4 +1,4 @@
-import type { MediaForm, PodcastEnclosure, PodcastEpisodeLink } from '@statocyst/contracts';
+import type { MediaForm, PodcastChapter, PodcastEnclosure, PodcastEpisodeLink } from '@statocyst/contracts';
 
 export type PodcastFeedType = 'rss' | 'atom';
 
@@ -28,6 +28,8 @@ export interface ParsedPodcastEpisode {
   imageUrl: string | null;
   explicit: boolean;
   chaptersUrl: string | null;
+  /** Podlove simple chapters carried in the feed itself; fallback when `chaptersUrl` is absent or fails. */
+  inlineChapters: PodcastChapter[];
   transcriptUrl: string | null;
   transcriptType: string | null;
   /** Stable media identity; same feed URL + GUID always produces this value. */

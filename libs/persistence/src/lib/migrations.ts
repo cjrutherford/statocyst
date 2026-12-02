@@ -281,6 +281,11 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX idx_podcast_episode_form ON podcast_episode(media_form)`,
     ],
   },
+  {
+    version: 8,
+    name: 'podcast_inline_chapters',
+    statements: [`ALTER TABLE podcast_episode ADD COLUMN inline_chapters_json TEXT`],
+  },
 ];
 
 /** Fields that must never be persisted in the catalog. Used by the security test. */

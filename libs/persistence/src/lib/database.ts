@@ -6,6 +6,7 @@ import type {
   MediaForm,
   MediaKind,
   PlaybackContext,
+  PodcastChapter,
   PodcastEnclosure,
   PodcastFeedPatch,
   RepeatMode,
@@ -224,6 +225,7 @@ export interface StoredPodcastEpisode extends StoredTrack {
   videoWidth: number | null;
   videoHeight: number | null;
   chaptersUrl: string | null;
+  inlineChapters: PodcastChapter[];
   transcriptUrl: string | null;
   transcriptType: string | null;
   playbackSpeed: number | null;
@@ -267,6 +269,7 @@ export interface PodcastEpisodeUpsert {
   artworkPath?: string | null;
   explicit?: boolean;
   chaptersUrl?: string | null;
+  inlineChapters?: PodcastChapter[];
   transcriptUrl?: string | null;
   transcriptType?: string | null;
   firstSeenAt?: string;
@@ -453,6 +456,26 @@ function parseStringArray(value: string | null): string[] {
   }
 }
 
+function parseInlineChapters(value: string | null): PodcastChapter[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((entry): PodcastChapter[] => {
+      const c = entry as Partial<PodcastChapter> | null;
+      if (!c || typeof c.startMs !== 'number' || !Number.isFinite(c.startMs) || c.startMs < 0) return [];
+      return [{
+        startMs: c.startMs,
+        title: typeof c.title === 'string' ? c.title : '',
+        imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : null,
+        url: typeof c.url === 'string' ? c.url : null,
+      }];
+    }).slice(0, 500);
+  } catch {
+    return [];
+  }
+}
+
 function parseEnclosures(value: string | null): PodcastEnclosure[] {
   if (!value) return [];
   try {
@@ -621,6 +644,7 @@ const PODCAST_EPISODE_SELECT = `
     pe.enclosure_length_bytes,
     pe.media_form,
     pe.alternates_json,
+    pe.inline_chapters_json,
     pe.poster_url,
     pe.video_width,
     pe.video_height,
@@ -671,6 +695,7 @@ function toPodcastEpisode(row: Row): StoredPodcastEpisode {
     enclosureLengthBytes: nullableInteger(row, 'enclosure_length_bytes'),
     mediaForm: (nullableText(row, 'media_form') as MediaForm | null) ?? 'audio',
     alternates: parseEnclosures(nullableText(row, 'alternates_json')),
+    inlineChapters: parseInlineChapters(nullableText(row, 'inline_chapters_json')),
     posterUrl: nullableText(row, 'poster_url'),
     videoWidth: nullableInteger(row, 'video_width'),
     videoHeight: nullableInteger(row, 'video_height'),
@@ -1599,8 +1624,9 @@ export class StatocystDatabase {
             enclosure_url, enclosure_type, enclosure_length_bytes, media_form, alternates_json,
             poster_url, video_width, video_height, duration_ms, published_at,
             season_no, episode_no, episode_type, image_url, artwork_path, explicit,
-            chapters_url, transcript_url, transcript_type, first_seen_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            chapters_url, transcript_url, transcript_type, first_seen_at, created_at, updated_at,
+            inline_chapters_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(feed_id, guid) DO UPDATE SET
             media_item_id = excluded.media_item_id,
             title = excluded.title,
@@ -1626,6 +1652,7 @@ export class StatocystDatabase {
             chapters_url = excluded.chapters_url,
             transcript_url = excluded.transcript_url,
             transcript_type = excluded.transcript_type,
+            inline_chapters_json = excluded.inline_chapters_json,
             updated_at = excluded.updated_at`,
           args: [
             episodeId,
@@ -1658,6 +1685,9 @@ export class StatocystDatabase {
             episode.firstSeenAt ?? now,
             now,
             now,
+            (episode.inlineChapters ?? []).length
+              ? JSON.stringify((episode.inlineChapters ?? []).slice(0, 500))
+              : null,
           ],
         });
         const stored = (
