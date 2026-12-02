@@ -30,7 +30,7 @@ sees their traffic.** TLS runs end to end between the app and the plugin.
 
 | Area | Decision |
 | --- | --- |
-| Connector | Jellyfin server plugin, C# on .NET 8, for Jellyfin 10.10 and later |
+| Connector | Jellyfin server plugin in C#, multi-targeted for **Jellyfin 10.10.x (.NET 8) and 12.x** (framework set by the 12.x `Jellyfin.Controller` package), tested against both |
 | Encryption | **End-to-end TLS from day one.** The relay forwards encrypted bytes by SNI and cannot decrypt them. The plugin terminates TLS. |
 | Edge | linuxserver.io **SWAG**, used as an nginx `stream` SNI router plus HTTPS for the relay's own API |
 | Access | Statocyst only in v1, enforced with mutual TLS (device certificates issued by the plugin). An "allow any Jellyfin client" toggle comes later. |
@@ -298,11 +298,46 @@ frame = type:u8 | streamId:u32 | length:u32 | payload
 
 | Phase | Scope | Exit criteria |
 | --- | --- | --- |
-| **0. Spikes (2–3 wk)** | Plugin skeleton on Jellyfin 10.10/10.11. `SslStream` over a tunnel stream, forwarding to Jellyfin with `X-Forwarded-For`. SWAG `stream` + `ssl_preread` + PROXY protocol on the VPS. ACME via Cloudflare DNS-01 with a plugin CSR. PAKE libraries for C#, TypeScript (Electron), Kotlin and Swift. iOS `AVPlayer` through the loopback proxy with mTLS. **File the Public Suffix List request.** | A relayed request is classified as remote by Jellyfin. The plugin serves a valid certificate through passthrough. Same PAKE test vectors pass on all four platforms. |
+| **0. Spikes (2–3 wk)** | Plugin skeleton on Jellyfin 10.10 and 12.x. `SslStream` over a tunnel stream, forwarding to Jellyfin with `X-Forwarded-For`. SWAG `stream` + `ssl_preread` + PROXY protocol on the VPS. ACME via Cloudflare DNS-01 with a plugin CSR. PAKE libraries for C#, TypeScript (Electron), Kotlin and Swift. iOS `AVPlayer` through the loopback proxy with mTLS. **File the Public Suffix List request.** | A relayed request is classified as remote by Jellyfin. The plugin serves a valid certificate through passthrough. Same PAKE test vectors pass on all four platforms. |
 | **1. Proof of concept** | Broker and tunnel protocol, manual binding (CLI), device pairing with PAKE + mTLS, Statocyst desktop `relay` endpoint with pinning | Desktop plays and seeks a FLAC track through the relay from a CGNAT network. The broker host cannot read any request (checked with a capture). |
 | **2. Product** | Control plane with magic links, Stripe ($1/mo, $10/yr), pairing codes, entitlements, plugin dashboard, Android and iOS clients, limits, plugin repo manifest, open-source plugin repo | Paid sign-up to playback in under 5 minutes. e2e test against a fixture Jellyfin. |
 | **3. Hardening** | CT monitoring, fail2ban rules, abuse tooling, metrics and alerts, token rotation, privacy policy update, load test, external security review of pairing and plugin | 500 concurrent streams on one node within the targets. Security review findings closed. |
 | **4. Later** | "Allow any Jellyfin client" toggle (with plugin-side auth rate limiting). **Free direct mode:** UPnP/NAT-PMP on the plugin, `<id>.direct.<domain>` DNS updated by the control plane, a second SAN on the same certificate, same pins and mTLS, ranked above relay. Optional NAT hole-punching. | — |
+
+## Phase 0 findings (local spikes, 2026-12-02)
+
+The spikes live in the closed `statocyst-relay` repo (`spikes/s1`, `s2-pake`, `s3`). The
+plugin is in `statocyst-relay-plugin`.
+
+- **Remote classification (S1 and S3).** A relayed request is classified as remote
+  only when Jellyfin trusts the plugin. The default is an `IStartupFilter`
+  middleware in the plugin that applies `X-Forwarded-For` only when it carries a
+  per-process secret header, with the plugin connecting to 127.0.0.1. A startup
+  self-test refuses to open the tunnel if classification is wrong. This works on
+  Jellyfin **10.10.7 and 12.4**, with no plugin API breaks found in 12.x. 12.x serves
+  an HTML 503 page while starting, which the self-test treats as "still starting".
+  Setting `KnownProxies=127.0.0.1` also classifies correctly, but lets any local
+  process spoof the client IP, so it is not the default.
+- **PAKE (S2).** **CPace-X25519-SHA512, pinned to draft-irtf-cfrg-cpace-20.** It is
+  implemented in .NET (BouncyCastle), Node (`node:crypto`), Kotlin (BouncyCastle) and
+  Swift (swift-crypto + BigInt). All four reproduce the draft's test vectors and
+  interoperate. Each attempt is counted before any crypto, a code locks after 5
+  attempts, and it is consumed atomically. **.NET `SslStream` has no TLS exporter**,
+  so the plugin's pairing endpoint uses **BouncyCastle TLS 1.3 selected by ALPN**
+  for RFC 9266 channel binding, while normal traffic stays on `SslStream`. The
+  Elligator2 map is variable-time and is a security review item.
+- **Edge and certificates (S3).** SWAG's bundled stream module with `ssl_preread`
+  and `proxy_protocol` works. SWAG needs a pre-seeded certificate when certbot is
+  disabled. The broker only accepts PROXY headers from allowlisted peers. Plugin CSR,
+  ACME DNS-01 and the issued chain work end to end against Pebble, and renewal keeps
+  the identity key (SPKI unchanged).
+- **Flow control.** Fixed 256 KiB windows gave about 21 Mbit/s at 100 ms RTT. Adaptive
+  BDP-style windows (up to 4 MiB per stream, capped per tunnel) gave 115–127 Mbit/s.
+- **Still needs the real endpoint:**
+  - the Cloudflare DNS provider (stubbed);
+  - the Public Suffix List filing;
+  - iOS `AVPlayer` with mTLS through the loopback proxy;
+  - Conscrypt and Network.framework exporter calls on devices.
 
 ## Alternatives considered
 
