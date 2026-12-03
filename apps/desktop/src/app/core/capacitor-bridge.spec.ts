@@ -141,6 +141,29 @@ describe('CapacitorBridge relay wiring', () => {
     expect((await bridge.relay.unpair()).paired).toBe(false);
   });
 
+  it('forwards share calls with the native argument names and hides them on an older plugin', async () => {
+    install();
+    const ok = { ok: true, value: { id: 's', url: 'https://x/s/t', expiresAt: 'e' } };
+    const relay: any = {
+      pair: vi.fn(), status: vi.fn(), unpair: vi.fn(),
+      createShare: vi.fn(async () => ok),
+      listShares: vi.fn(async () => ({ ok: true, value: [] })),
+      deleteShare: vi.fn().mockRejectedValueOnce(new Error('boom')),
+    };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect(await bridge.relay.createShare('jf1', 'item', 24)).toEqual(ok);
+    expect(relay.createShare).toHaveBeenCalledWith({ serverId: 'jf1', itemId: 'item', expiresInHours: 24 });
+    expect(await bridge.relay.listShares('jf1')).toEqual({ ok: true, value: [] });
+    expect(relay.listShares).toHaveBeenCalledWith({ serverId: 'jf1' });
+    expect((await bridge.relay.deleteShare('jf1', 's')).error.code).toBe('internal_error');
+    expect(relay.deleteShare).toHaveBeenCalledWith({ serverId: 'jf1', id: 's' });
+    delete relay.createShare;
+    const old: any = new CapacitorBridge();
+    expect(old.relay.createShare).toBeUndefined();
+    expect(typeof old.relay.pair).toBe('function');
+  });
+
   it('maps a native rejection to an internal_error result and keeps expected failures as results', async () => {
     install();
     const relay = { pair: vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ ok: false, error: { code: 'wrong_code', message: 'x' } }), status: vi.fn(), unpair: vi.fn() };

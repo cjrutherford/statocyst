@@ -63,6 +63,38 @@ const FAILURES: Record<RelayErrorCode, RelayFailure> = {
     title: 'Pairing failed',
     hint: 'Something went wrong. Please try again.',
   },
+  not_paired: {
+    title: 'Relay not paired',
+    hint: 'Pair this device with the relay in the Jellyfin settings first.',
+  },
+  not_relay_server: {
+    title: 'Not a relay server',
+    hint: 'Share links work only for servers you reach through the paired relay.',
+  },
+  missing_token: {
+    title: 'Sign in again',
+    hint: 'The Jellyfin session for this server is missing or expired. Sign in again, then retry.',
+  },
+  forbidden: {
+    title: 'The server refused',
+    hint: 'This account is not allowed to share from the server.',
+  },
+  sharing_disabled: {
+    title: 'Sharing is turned off',
+    hint: 'The server admin has disabled share links in the Jellyfin plugin.',
+  },
+  rate_limited: {
+    title: 'Too many links',
+    hint: 'Wait a little while before creating another share link.',
+  },
+  jellyfin_unavailable: {
+    title: 'Jellyfin is not responding',
+    hint: 'The relay is reachable but the Jellyfin server did not answer. Try again shortly.',
+  },
+  not_found: {
+    title: 'Link not found',
+    hint: 'This share link no longer exists. Refresh the list.',
+  },
 };
 
 export function relayFailure(code: RelayErrorCode | string): RelayFailure {

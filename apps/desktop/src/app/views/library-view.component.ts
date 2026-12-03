@@ -15,6 +15,7 @@ import {
 import type { Track } from '@statocyst/contracts';
 import { ArtworkComponent } from '../components/artwork.component';
 import { SettingsStore } from '../core/settings.store';
+import { ShareStore } from '../core/share.store';
 import { DialogService } from '../core/dialog.service';
 import { IconComponent } from '../components/icon.component';
 import { JellyfinPanelComponent } from '../components/jellyfin-panel.component';
@@ -680,6 +681,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           <button type="button" role="menuitem" (click)="favorites.toggle(menu.track.id); closeContextMenu()">
             {{ favorites.isFavorite()(menu.track.id) ? 'Unfavorite' : 'Favorite' }}
           </button>
+          @if (shares.targetFor(menu.track)) {
+            <div class="context-sep" aria-hidden="true"></div>
+            <button type="button" role="menuitem" (click)="shareLink(menu.track); closeContextMenu()">Share link</button>
+          }
           @if (downloads.supported && menu.track.sourceId !== 'local') {
             <div class="context-sep" aria-hidden="true"></div>
             <button type="button" role="menuitem" (click)="toggleDownload(menu.track); closeContextMenu()">
@@ -2226,6 +2231,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   protected readonly playlists = inject(PlaylistsStore);
   protected readonly playback = inject(PlaybackStore);
   protected readonly radio = inject(RadioStore);
+  protected readonly shares = inject(ShareStore);
   protected readonly toasts = inject(ToastStore);
   private readonly dialogs = inject(DialogService);
   protected readonly isNative = isNativePlatform;
@@ -2752,11 +2758,17 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     const x = Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin));
     const y = Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin));
     this.contextMenu.set({ x, y, track, queue });
+    // The "Share link" item needs relay status and the server list; both load once and the menu updates.
+    void this.shares.ensureLoaded();
     // `role="menu"` promises keyboard operation; put the user inside it.
     queueMicrotask(() => {
       const first = document.querySelector<HTMLButtonElement>('.context-menu button:not(.context-close)');
       first?.focus({ preventScroll: true });
     });
+  }
+
+  protected shareLink(track: Track): void {
+    void this.shares.share(track);
   }
 
   protected closeContextMenu(): void {

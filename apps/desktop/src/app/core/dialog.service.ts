@@ -34,7 +34,17 @@ export interface AlertOptions {
   okLabel?: string;
 }
 
+export interface ChoiceOptions {
+  title: string;
+  message?: string;
+  /** Radio options; the one whose value equals `value` starts selected (default: the first). */
+  choices: Array<{ value: string; label: string }>;
+  value?: string;
+  confirmLabel?: string;
+}
+
 export type DialogRequest =
+  | ({ kind: 'choice'; resolve: (value: string | null) => void } & ChoiceOptions)
   | ({ kind: 'prompt'; resolve: (value: string | null) => void } & PromptOptions)
   | ({ kind: 'confirm'; resolve: (value: boolean) => void } & ConfirmOptions)
   | ({ kind: 'alert'; resolve: () => void } & AlertOptions)
@@ -63,6 +73,11 @@ export class DialogService {
 
   confirm(options: ConfirmOptions): Promise<boolean> {
     return new Promise((resolve) => this.enqueue({ kind: 'confirm', ...options, resolve }));
+  }
+
+  /** Pick one of a few options. Resolves the chosen value, or null when cancelled. */
+  choose(options: ChoiceOptions): Promise<string | null> {
+    return new Promise((resolve) => this.enqueue({ kind: 'choice', ...options, resolve }));
   }
 
   alert(options: AlertOptions): Promise<void> {

@@ -44,6 +44,18 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabin
                 [value]="text()"
                 (input)="text.set($any($event.target).value)"
               />
+            } @else if (dialog.kind === 'choice') {
+              @if (dialog.message) {
+                <p id="sc-dialog-message" class="sc-dialog__message">{{ dialog.message }}</p>
+              }
+              <div class="sc-dialog__choices" role="radiogroup" [attr.aria-label]="dialog.title">
+                @for (choice of dialog.choices; track choice.value) {
+                  <label class="sc-dialog__choice">
+                    <input type="radio" name="sc-dialog-choice" [value]="choice.value" [checked]="text() === choice.value" (change)="text.set(choice.value)" />
+                    <span>{{ choice.label }}</span>
+                  </label>
+                }
+              </div>
             } @else if (dialog.kind === 'shortcuts') {
               <dl class="sc-dialog__keys">
                 @for (shortcut of shortcuts; track shortcut.label) {
@@ -154,6 +166,22 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabin
         color: var(--text);
         font: 600 0.8rem/1.4 inherit;
       }
+      .sc-dialog__choices {
+        display: grid;
+        gap: 6px;
+      }
+      .sc-dialog__choice {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .sc-dialog__choice:has(input:checked) {
+        border-color: var(--cyan);
+      }
       .sc-dialog__label {
         color: var(--muted);
         font-size: 0.78rem;
@@ -219,7 +247,10 @@ export class DialogHostComponent {
       if (!panel || this.shownFor === dialog) return;
       this.shownFor = dialog;
       if (!this.returnFocus) this.returnFocus = document.activeElement as HTMLElement | null;
-      if (dialog.kind === 'prompt') {
+      if (dialog.kind === 'choice') {
+        this.text.set(dialog.value ?? dialog.choices[0]?.value ?? '');
+        panel.querySelector<HTMLElement>('input[type=radio]:checked')?.focus();
+      } else if (dialog.kind === 'prompt') {
         this.text.set(dialog.value ?? '');
         queueMicrotask(() => {
           const input = panel.querySelector<HTMLInputElement>('#sc-dialog-input');
@@ -237,7 +268,7 @@ export class DialogHostComponent {
     event.preventDefault();
     const dialog = this.dialogs.active();
     if (!dialog) return;
-    if (dialog.kind === 'prompt') dialog.resolve(this.text());
+    if (dialog.kind === 'prompt' || dialog.kind === 'choice') dialog.resolve(this.text());
     else if (dialog.kind === 'confirm') dialog.resolve(true);
     else dialog.resolve();
     this.close();
@@ -246,7 +277,7 @@ export class DialogHostComponent {
   protected cancel(): void {
     const dialog = this.dialogs.active();
     if (!dialog) return;
-    if (dialog.kind === 'prompt') dialog.resolve(null);
+    if (dialog.kind === 'prompt' || dialog.kind === 'choice') dialog.resolve(null);
     else if (dialog.kind === 'confirm') dialog.resolve(false);
     else dialog.resolve();
     this.close();

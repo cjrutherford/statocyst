@@ -21,7 +21,8 @@ describe('relay failure messages', () => {
   const codes: RelayErrorCode[] = [
     'invalid_input', 'wrong_code', 'code_refused', 'pin_mismatch', 'bad_request', 'csr_invalid',
     'csr_key_unsupported', 'csr_key_mismatch', 'tls_failed', 'unreachable', 'timeout', 'protocol_error',
-    'storage_unavailable', 'internal_error',
+    'storage_unavailable', 'internal_error', 'not_paired', 'not_relay_server', 'missing_token', 'forbidden',
+    'sharing_disabled', 'rate_limited', 'jellyfin_unavailable', 'not_found',
   ];
 
   it.each(codes)('has readable copy for %s', (code) => {

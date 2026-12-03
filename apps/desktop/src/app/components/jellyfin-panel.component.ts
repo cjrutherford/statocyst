@@ -12,6 +12,7 @@ import type { JellyfinServerView } from '@statocyst/contracts';
 import { JellyfinStore } from '../core/jellyfin.store';
 import { formatPairingCode } from '../core/relay-messages';
 import { RelayStore } from '../core/relay.store';
+import { ShareStore } from '../core/share.store';
 import { ToastStore } from '../core/toast.store';
 
 /**
@@ -168,6 +169,36 @@ import { ToastStore } from '../core/toast.store';
                 <sc-icon name="close" /> Unpair
               </button>
             </div>
+            @if (shares.relayServer()) {
+              <div class="relay__shares" aria-labelledby="shares-title">
+                <div class="server__head">
+                  <span id="shares-title" class="server__name">Shared links</span>
+                  <button type="button" class="btn" [disabled]="shares.loading()" (click)="shares.refresh()">
+                    <sc-icon name="refresh" /> Refresh
+                  </button>
+                </div>
+                @if (shares.shares().length === 0) {
+                  <p class="panel__hint">
+                    No links yet. Choose Share link on a track from this server. A link works once, for one listener.
+                  </p>
+                } @else {
+                  <ul class="relay__share-list">
+                    @for (share of shares.shares(); track share.id) {
+                      <li>
+                        <span class="relay__share-main">
+                          <strong>{{ share.title || 'Untitled' }}</strong>
+                          <span class="panel__hint">{{ share.artist }}</span>
+                        </span>
+                        <span class="relay__share-status" [attr.data-status]="share.status">{{ shareStatus(share.status) }}</span>
+                        <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id)">
+                          <sc-icon name="close" /> Revoke
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
             <p class="panel__hint">
               Unpairing removes this device's key from Statocyst. Ask the server admin to revoke the device in the
               Jellyfin plugin as well.
@@ -444,6 +475,34 @@ import { ToastStore } from '../core/toast.store';
         padding: 14px 16px;
         background: var(--surface-2);
       }
+      .relay__shares,
+      .relay__share-list {
+        display: grid;
+        gap: 8px;
+      }
+      .relay__share-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .relay__share-list li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .relay__share-main {
+        flex: 1 1 160px;
+        display: grid;
+        min-width: 0;
+      }
+      .relay__share-status {
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      .relay__share-status[data-status='active'] {
+        color: var(--cyan);
+      }
       .relay__host {
         min-width: 240px;
       }
@@ -510,6 +569,7 @@ import { ToastStore } from '../core/toast.store';
 export class JellyfinPanelComponent implements OnInit, OnDestroy {
   protected readonly jellyfin = inject(JellyfinStore);
   protected readonly relay = inject(RelayStore);
+  protected readonly shares = inject(ShareStore);
   private readonly toasts = inject(ToastStore);
 
   protected readonly relayHost = signal('');
@@ -538,6 +598,7 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.relay.init();
+    void this.shares.ensureLoaded().then(() => this.shares.refresh());
   }
 
   protected onCodeInput(event: Event): void {
@@ -555,6 +616,10 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
     // The code is single use: never keep it around once the attempt is spent.
     this.relayCode.set('');
     if (ok) this.relayHost.set('');
+  }
+
+  protected shareStatus(status: string): string {
+    return status === 'active' ? 'Not played yet' : status === 'played' ? 'Played' : 'Expired';
   }
 
   protected async unpairRelay(): Promise<void> {
