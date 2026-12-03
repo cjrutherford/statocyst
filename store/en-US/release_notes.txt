@@ -1,2 +1,3 @@
-Widgets: the widget picker now shows a filled-in preview of every widget.
-Widgets: all widgets resize both horizontally and vertically, adapting their layout to the space.
+Statocyst Relay: pair with a Jellyfin server through Statocyst Relay for remote access without port forwarding.
+Share link: send one song to a friend as a single-use link that plays in their browser.
+Links: statocyst://track links open and play the track in Statocyst.
