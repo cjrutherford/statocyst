@@ -94,6 +94,13 @@ final class LocalMediaServer {
         return "http://\(HOST):\(serverPort)\(PREFIX)file?\(SECRET_PARAM)=\(secret)&path=\(encoded)"
     }
 
+    /// Loopback URL that streams a paired-relay URL over pinned mTLS (see RelayMediaProxy); nil for any other URL.
+    static func relayUri(for url: URL) -> String? {
+        start()
+        guard serverPort > 0 else { return nil }
+        return RelayMediaProxy.proxiedUri(base: "http://\(HOST):\(serverPort)", relayUrl: url)
+    }
+
     static func artUri(itemId: String, tag: String) -> String? {
         start()
         guard serverPort > 0, JellyfinArtwork.isValidId(itemId) else { return nil }
@@ -181,6 +188,11 @@ final class LocalMediaServer {
                 return
             }
             sendImage(fd: fd, imageURL: imageURL, head: isHead, origin: origin)
+            return
+        }
+
+        if path == "\(PREFIX)relay" {
+            RelayMediaProxy.serve(fd: fd, head: isHead, query: queryItems, headers: headers)
             return
         }
 
@@ -344,7 +356,7 @@ final class LocalMediaServer {
         }
     }
 
-    private static func writeText(fd: Int32, status: Int, reason: String, body: String, extraHeaders: String = "") {
+    static func writeText(fd: Int32, status: Int, reason: String, body: String, extraHeaders: String = "") {
         let bodyData = Data(body.utf8)
         let head = "HTTP/1.1 \(status) \(reason)\r\n"
             + "Content-Type: text/plain; charset=utf-8\r\n"
@@ -357,7 +369,7 @@ final class LocalMediaServer {
     }
 
     @discardableResult
-    private static func writeAll(fd: Int32, data: Data) -> Bool {
+    static func writeAll(fd: Int32, data: Data) -> Bool {
         return data.withUnsafeBytes { rawBuffer -> Bool in
             guard let base = rawBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return true }
             var sent = 0

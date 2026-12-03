@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B20000032FE994000072D4E8 /* RelayKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000022FE994000072D4E8 /* RelayKeychain.swift */; };
+		B20000052FE994000072D4E8 /* RelayPairingNW.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000042FE994000072D4E8 /* RelayPairingNW.swift */; };
+		B20000072FE994000072D4E8 /* RelayTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000062FE994000072D4E8 /* RelayTransport.swift */; };
+		B20000092FE994000072D4E8 /* StatocystRelayPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */; };
+		B20000112FE994000072D4E8 /* RelayMediaProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000102FE994000072D4E8 /* RelayMediaProxy.swift */; };
+		B20000132FE994000072D4E8 /* Pake.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000122FE994000072D4E8 /* Pake.swift */; };
+		B20000152FE994000072D4E8 /* RelayFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000142FE994000072D4E8 /* RelayFraming.swift */; };
+		B20000172FE994000072D4E8 /* Csr.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000162FE994000072D4E8 /* Csr.swift */; };
+		B20000192FE994000072D4E8 /* RelayPairingExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000182FE994000072D4E8 /* RelayPairingExchange.swift */; };
+		B20000212FE994000072D4E8 /* RelayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000202FE994000072D4E8 /* RelayModels.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
@@ -35,6 +45,16 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B20000022FE994000072D4E8 /* RelayKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayKeychain.swift; sourceTree = "<group>"; };
+		B20000042FE994000072D4E8 /* RelayPairingNW.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPairingNW.swift; sourceTree = "<group>"; };
+		B20000062FE994000072D4E8 /* RelayTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayTransport.swift; sourceTree = "<group>"; };
+		B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatocystRelayPlugin.swift; sourceTree = "<group>"; };
+		B20000102FE994000072D4E8 /* RelayMediaProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayMediaProxy.swift; sourceTree = "<group>"; };
+		B20000122FE994000072D4E8 /* Pake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pake.swift; sourceTree = "<group>"; };
+		B20000142FE994000072D4E8 /* RelayFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayFraming.swift; sourceTree = "<group>"; };
+		B20000162FE994000072D4E8 /* Csr.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Csr.swift; sourceTree = "<group>"; };
+		B20000182FE994000072D4E8 /* RelayPairingExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPairingExchange.swift; sourceTree = "<group>"; };
+		B20000202FE994000072D4E8 /* RelayModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayModels.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -77,11 +97,25 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		B20000012FE994000072D4E8 /* RelayCore */ = {
+			isa = PBXGroup;
+			children = (
+				B20000122FE994000072D4E8 /* Pake.swift */,
+				B20000142FE994000072D4E8 /* RelayFraming.swift */,
+				B20000162FE994000072D4E8 /* Csr.swift */,
+				B20000182FE994000072D4E8 /* RelayPairingExchange.swift */,
+				B20000202FE994000072D4E8 /* RelayModels.swift */,
+			);
+			name = RelayCore;
+			path = ../RelayCore/Sources/RelayCore;
+			sourceTree = "<group>";
+		};
 		504EC2FB1FED79650016851F = {
 			isa = PBXGroup;
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				B20000012FE994000072D4E8 /* RelayCore */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -127,6 +161,11 @@
 		A10000202FE994000072D4E8 /* Plugin */ = {
 			isa = PBXGroup;
 			children = (
+				B20000022FE994000072D4E8 /* RelayKeychain.swift */,
+				B20000042FE994000072D4E8 /* RelayPairingNW.swift */,
+				B20000062FE994000072D4E8 /* RelayTransport.swift */,
+				B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */,
+				B20000102FE994000072D4E8 /* RelayMediaProxy.swift */,
 				A10000032FE994000072D4E8 /* StatocystDatabase.swift */,
 				A10000052FE994000072D4E8 /* Duplicates.swift */,
 				A10000072FE994000072D4E8 /* RadioScorer.swift */,
@@ -224,6 +263,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000032FE994000072D4E8 /* RelayKeychain.swift in Sources */,
+				B20000052FE994000072D4E8 /* RelayPairingNW.swift in Sources */,
+				B20000072FE994000072D4E8 /* RelayTransport.swift in Sources */,
+				B20000092FE994000072D4E8 /* StatocystRelayPlugin.swift in Sources */,
+				B20000112FE994000072D4E8 /* RelayMediaProxy.swift in Sources */,
+				B20000132FE994000072D4E8 /* Pake.swift in Sources */,
+				B20000152FE994000072D4E8 /* RelayFraming.swift in Sources */,
+				B20000172FE994000072D4E8 /* Csr.swift in Sources */,
+				B20000192FE994000072D4E8 /* RelayPairingExchange.swift in Sources */,
+				B20000212FE994000072D4E8 /* RelayModels.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				A10000022FE994000072D4E8 /* MainViewController.swift in Sources */,

@@ -762,6 +762,7 @@ final class DownloadManager {
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         request.setValue(JellyfinAuth.header(token: session.token), forHTTPHeaderField: "Authorization")
+        request = RelayHTTP.prepare(request) // debug dev override for a paired relay host; otherwise unchanged
         try BackgroundDownloadSession.shared.download(
             trackId: trackId,
             request: request,
@@ -1275,6 +1276,15 @@ final class BackgroundDownloadSession: NSObject {
 }
 
 extension BackgroundDownloadSession: URLSessionDownloadDelegate {
+    /// Pinned mTLS for the paired relay host; any other host gets default handling.
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        RelayChallenge.handle(challenge, completion: completionHandler)
+    }
+
     func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
@@ -1471,7 +1481,10 @@ func fetchStream(url: URL, token: String, target: URL, events: DownloadEvents) t
     let sem = DispatchSemaphore(value: 0)
     var downloadError: Error?
 
-    let task = URLSession.shared.downloadTask(with: req) { tempURL, response, error in
+    // Paired-relay hosts need the pinned mTLS session; everything else keeps URLSession.shared.
+    let streamSession = RelayHTTP.session(for: url, fallback: URLSession.shared)
+    if streamSession !== URLSession.shared { req = RelayHTTP.prepare(req) }
+    let task = streamSession.downloadTask(with: req) { tempURL, response, error in
         defer { sem.signal() }
         if events.isCancelled() {
             downloadError = DownloadCancelledError()

@@ -285,7 +285,10 @@ enum JellyfinClient {
         var responseData = Data()
         var requestError: Error?
 
-        let task = session.dataTask(with: req) { data, response, error in
+        // Paired-relay hosts go through the pinned mTLS session; every other host keeps the ordinary one.
+        let useSession = RelayHTTP.session(for: parsed, fallback: session)
+        if useSession !== session { req = RelayHTTP.prepare(req) }
+        let task = useSession.dataTask(with: req) { data, response, error in
             if let error = error {
                 requestError = error
             } else {
@@ -533,7 +536,9 @@ enum JellyfinArtwork {
 
         let sem = DispatchSemaphore(value: 0)
         var fetchedData: Data?
-        let task = URLSession.shared.dataTask(with: req) { data, response, error in
+        let artSession = RelayHTTP.session(for: url, fallback: URLSession.shared)
+        if artSession !== URLSession.shared { req = RelayHTTP.prepare(req) }
+        let task = artSession.dataTask(with: req) { data, response, error in
             if error == nil,
                let http = response as? HTTPURLResponse,
                http.statusCode == 200,
