@@ -324,11 +324,12 @@ frame = type:u8 | streamId:u32 | length:u32 | payload
 
 | Phase | Scope | Exit criteria |
 | --- | --- | --- |
-| **0. Spikes (2–3 wk)** | Plugin skeleton on Jellyfin 10.10 and 12.x. `SslStream` over a tunnel stream, forwarding to Jellyfin with `X-Forwarded-For`. SWAG `stream` + `ssl_preread` + PROXY protocol on the VPS. ACME via Cloudflare DNS-01 with a plugin CSR. PAKE libraries for C#, TypeScript (Electron), Kotlin and Swift. iOS `AVPlayer` through the loopback proxy with mTLS. **File the Public Suffix List request.** | A relayed request is classified as remote by Jellyfin. The plugin serves a valid certificate through passthrough. Same PAKE test vectors pass on all four platforms. |
-| **1. Proof of concept** | Broker and tunnel protocol, manual binding (CLI), device pairing with PAKE + mTLS, Statocyst desktop `relay` endpoint with pinning | Desktop plays and seeks a FLAC track through the relay from a CGNAT network. The broker host cannot read any request (checked with a capture). |
-| **2. Product** | Control plane with magic links, Stripe ($1/mo, $10/yr), pairing codes, entitlements, plugin dashboard, Android and iOS clients, limits, plugin repo manifest, open-source plugin repo | Paid sign-up to playback in under 5 minutes. e2e test against a fixture Jellyfin. |
-| **3. Hardening** | CT monitoring, fail2ban rules, abuse tooling, metrics and alerts, token rotation, privacy policy update, load test, external security review of pairing and plugin | 500 concurrent streams on one node within the targets. Security review findings closed. |
+| **0. Spikes (2–3 wk)** | Plugin skeleton on Jellyfin 10.10 and 12.x. `SslStream` over a tunnel stream, forwarding to Jellyfin with `X-Forwarded-For`. SWAG `stream` + `ssl_preread` + PROXY protocol. ACME DNS-01 with a plugin CSR (Pebble locally). PAKE libraries for C#, TypeScript (Electron), Kotlin and Swift. | Done locally. A relayed request is classified as remote by Jellyfin. The plugin serves a valid certificate through passthrough. Same PAKE test vectors pass on all four platforms. |
+| **1. Proof of concept** | Broker and tunnel protocol, device pairing with PAKE + mTLS, Statocyst desktop `relay` endpoint with pinning | Done locally: desktop pairs, plays and seeks through the relay on Jellyfin 10.10.7 and 12.4. |
+| **2. Product** | Control plane with magic links, Stripe ($1/mo, $10/yr), link codes, entitlements, plugin dashboard, Android and iOS clients, limits, plugin repo manifest and release packaging, complimentary access, production deploy bundle | Local e2e from sign-up to playback against a fixture Jellyfin, on both Jellyfin versions. |
+| **3. Hardening** | CT monitoring (against a fake log locally), fail2ban rules, abuse tooling, metrics, alert rules and dashboards, token rotation, privacy policy draft, load test, internal security review and a review packet for the external reviewer, constant-time Elligator2 | 500 concurrent streams on one node within the targets (local load test). Internal review findings closed. |
 | **4. Later** | "Allow any Jellyfin client" toggle (with plugin-side auth rate limiting). **Free direct mode:** UPnP/NAT-PMP on the plugin, `<id>.direct.<domain>` DNS updated by the control plane, a second SAN on the same certificate, same pins and mTLS, ranked above relay. Optional NAT hole-punching. | — |
+| **5. Launch (manual actions)** | Everything that needs the owner, an account or the real world: choose and register the relay domain; record VPS specs and traffic; Cloudflare zone and scoped API token, then test the Cloudflare DNS provider; **file the Public Suffix List request (weeks of lead time)**; pick the email provider and set SPF/DKIM/DMARC; Stripe products, prices, webhook and portal config; create the GitHub repos (plugin public, relay private), choose the plugin licence and publish the manifest; deploy the stack to the VPS; point CT monitoring at real logs and wire alert delivery; iOS build and AVPlayer mTLS test on a real device; device exporter calls (Conscrypt, Network.framework) on real phones; playback from a real CGNAT network; packet capture on the relay host; external security review and closing its findings; legal review of the privacy policy and terms | Paid sign-up to playback in under 5 minutes on the live service. External review findings closed. |
 
 ## Phase 0 findings (local spikes, 2026-12-02)
 
@@ -382,7 +383,7 @@ plugin is in `statocyst-relay-plugin`.
 
 ## Open items
 
-These need answers before or during Phase 0 but don't change the design:
+These need answers before Phase 5 but don't change the design:
 
 1. Relay domain name. `tunnel.<domain>` goes to the Public Suffix List, so it should be
    a domain dedicated to the relay.
