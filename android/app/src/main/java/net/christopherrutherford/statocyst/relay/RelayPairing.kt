@@ -202,6 +202,7 @@ object RelayPairing {
             val leaf = s.session.peerCertificates[0] as X509Certificate
             return exchange(s.inputStream, s.outputStream, RelayTls.spkiSha256(leaf), channelBinding(s), secret, lookup, deviceName, key, expectPin)
         } catch (e: Throwable) {
+            android.util.Log.w("RelayPairing", "pairing failed", e)
             throw if (timedOut.get()) RelayError("timeout", "Pairing took too long.") else mapError(e)
         } finally {
             timer.cancel()

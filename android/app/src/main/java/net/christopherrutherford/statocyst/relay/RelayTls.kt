@@ -170,7 +170,8 @@ object RelayTls {
         private fun s() = object : Socket() {
             override fun connect(endpoint: java.net.SocketAddress, timeout: Int) {
                 val a = endpoint as InetSocketAddress
-                super.connect(InetSocketAddress(a.address, port), timeout)
+                // `port` would resolve to Socket.getPort() (0 before connect), not the factory's override.
+                super.connect(InetSocketAddress(a.address, this@PortOverrideSocketFactory.port), timeout)
             }
         }
         override fun createSocket(): Socket = s()

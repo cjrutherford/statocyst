@@ -37,17 +37,14 @@ object RelayRouting {
     /** Opens [url]; relay-host URLs get the pinned mTLS socket factory and verifier. */
     fun open(url: String): HttpURLConnection {
         val cfg = configFor(url) ?: return URL(url).openConnection() as HttpURLConnection
-        var target = url
         val override = cfg.dev.target(cfg.host)
         if (override != null) {
-            val u = URI(url)
-            val port = override.second ?: (if (u.port == -1) 443 else u.port)
-            target = URI(u.scheme, u.userInfo, override.first, port, u.path, u.query, u.fragment).toString()
+            // Debug test stacks only: see RelayDevHttp.
+            return RelayDevHttp(URL(url), cfg.okHttp)
         }
-        val conn = URL(target).openConnection() as HttpsURLConnection
+        val conn = URL(url).openConnection() as HttpsURLConnection
         conn.sslSocketFactory = cfg.socketFactory
         conn.hostnameVerifier = cfg.verifier
-        if (override != null) conn.setRequestProperty("Host", cfg.host)
         return conn
     }
 
