@@ -8,7 +8,7 @@ export type RelayPairState = 'idle' | 'pairing' | 'success' | 'error';
 
 @Injectable({ providedIn: 'root' })
 export class RelayStore {
-  /** False on hosts without relay support (for example the Capacitor apps). */
+  /** False on hosts without relay support (web and browser builds; the Electron and Capacitor Android apps support it). */
   readonly supported = signal(false);
   readonly status = signal<RelayStatus | null>(null);
   readonly state = signal<RelayPairState>('idle');

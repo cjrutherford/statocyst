@@ -3,8 +3,8 @@ package net.christopherrutherford.statocyst.jellyfin
 import android.content.Context
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import net.christopherrutherford.statocyst.relay.RelayRouting
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -63,9 +63,9 @@ object JellyfinAuth {
     private fun port(u: URI): Int =
         if (u.port != -1) u.port else if (u.scheme.equals("https", true)) 443 else 80
 
-    /** Opens an authenticated connection to a Jellyfin URL. */
+    /** Opens an authenticated connection to a Jellyfin URL (pinned mTLS when the host is the paired relay). */
     fun open(url: String, token: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).also {
+        RelayRouting.open(url).also {
             it.setRequestProperty("Authorization", header(token))
         }
 
@@ -77,8 +77,7 @@ object JellyfinAuth {
      */
     fun dataSourceFactory(context: Context): DataSource.Factory {
         val app = context.applicationContext
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(false)
+        val http = RelayRouting.httpDataSourceFactory()
         return ResolvingDataSource.Factory(DefaultDataSource.Factory(app, http)) { spec ->
             val session = JellyfinSessions.forUri(app, spec.uri.toString())
             if (session != null) {

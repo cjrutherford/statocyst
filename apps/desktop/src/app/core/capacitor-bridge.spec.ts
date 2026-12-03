@@ -117,3 +117,36 @@ describe('CapacitorBridge Jellyfin session storage', () => {
     expect(args.token).toBeUndefined();
   });
 });
+
+describe('CapacitorBridge relay wiring', () => {
+  it('is absent when the native StatocystRelay plugin is not registered', () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    expect(bridge.relay).toBeUndefined();
+  });
+
+  it('forwards pair, status and unpair to the native plugin and passes RelayResult through', async () => {
+    install();
+    const status = { paired: true, relayHost: 'a.tunnel.example.net', deviceId: 'd', deviceName: 'Pixel', pluginSpkiSha256: 'ab', pairedAt: 'p', certNotAfter: 'n' };
+    const relay = {
+      pair: vi.fn(async () => ({ ok: true, value: status })),
+      status: vi.fn(async () => status),
+      unpair: vi.fn(async () => ({ ...status, paired: false })),
+    };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect(await bridge.relay.pair('a.tunnel.example.net', 'K7QD-M2X9PW', 'Pixel')).toEqual({ ok: true, value: status });
+    expect(relay.pair).toHaveBeenCalledWith({ host: 'a.tunnel.example.net', code: 'K7QD-M2X9PW', deviceName: 'Pixel' });
+    expect((await bridge.relay.status()).paired).toBe(true);
+    expect((await bridge.relay.unpair()).paired).toBe(false);
+  });
+
+  it('maps a native rejection to an internal_error result and keeps expected failures as results', async () => {
+    install();
+    const relay = { pair: vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ ok: false, error: { code: 'wrong_code', message: 'x' } }), status: vi.fn(), unpair: vi.fn() };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect((await bridge.relay.pair('h.example.net', 'c', 'n')).error.code).toBe('internal_error');
+    expect((await bridge.relay.pair('h.example.net', 'c', 'n')).error.code).toBe('wrong_code');
+  });
+});

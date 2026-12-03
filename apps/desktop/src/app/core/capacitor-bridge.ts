@@ -24,6 +24,9 @@ import type {
   PlaybackEvent,
   PlaybackSnapshot,
   QueueEntryView,
+  RelayBridge,
+  RelayResult,
+  RelayStatus,
   QueueSnapshot,
   Result,
   Settings,
@@ -1732,6 +1735,29 @@ export class CapacitorBridge {
   });
 
   /** Podcasts are exposed only when the native host implements the data methods. */
+  /** The native StatocystRelay plugin (Capacitor Android), or undefined on web and hosts without relay support. */
+  private relayPlugin(): any {
+    return (window as any).Capacitor?.Plugins?.['StatocystRelay'];
+  }
+
+  private readonly relayBridge: RelayBridge = {
+    // Expected failures resolve as { ok: false, error } natively; a rejection means the plugin itself broke.
+    pair: async (host, code, deviceName): Promise<RelayResult<RelayStatus>> => {
+      try {
+        return (await this.relayPlugin().pair({ host, code, deviceName })) as RelayResult<RelayStatus>;
+      } catch {
+        return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
+      }
+    },
+    status: async (): Promise<RelayStatus> => (await this.relayPlugin().status()) as RelayStatus,
+    unpair: async (): Promise<RelayStatus> => (await this.relayPlugin().unpair()) as RelayStatus,
+  };
+
+  /** Present only when the native relay plugin is registered, so web and browser smoke runs show no relay UI. */
+  get relay(): RelayBridge | undefined {
+    return typeof this.relayPlugin()?.pair === 'function' ? this.relayBridge : undefined;
+  }
+
   get podcast() {
     return typeof this.plugin()?.listPodcastFeeds === 'function' ? this.podcastBridge : undefined;
   }
