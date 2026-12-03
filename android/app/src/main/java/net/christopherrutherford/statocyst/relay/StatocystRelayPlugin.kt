@@ -51,6 +51,39 @@ class StatocystRelayPlugin : Plugin() {
         }
     }
 
+    /** `createShare({serverId, itemId, expiresInHours?})` resolves `{ok, value: {id, url, expiresAt}}`. */
+    @PluginMethod
+    fun createShare(call: PluginCall) = share(call) {
+        RelayShares.execute(context, "create", call.getString("serverId"), itemId = call.getString("itemId"), expiresInHours = hours(call))
+    }
+
+    /** `listShares({serverId})` resolves `{ok, value: ShareSummary[]}`. */
+    @PluginMethod
+    fun listShares(call: PluginCall) = share(call) { RelayShares.execute(context, "list", call.getString("serverId")) }
+
+    /** `deleteShare({serverId, id})` resolves `{ok, value: null}`. */
+    @PluginMethod
+    fun deleteShare(call: PluginCall) = share(call) {
+        RelayShares.execute(context, "delete", call.getString("serverId"), shareId = call.getString("id"))
+    }
+
+    /** An absent or null expiry means the plugin default; a non-integer value is passed as an invalid 0 so it is refused. */
+    private fun hours(call: PluginCall): Int? {
+        if (!call.data.has("expiresInHours") || call.data.isNull("expiresInHours")) return null
+        return call.getInt("expiresInHours") ?: 0
+    }
+
+    private fun share(call: PluginCall, block: () -> JSONObject) {
+        io.execute {
+            val result = try {
+                block()
+            } catch (e: Exception) {
+                RelayShares.failure("internal_error", "The share request failed unexpectedly.")
+            }
+            call.resolve(JSObject(result.toString()))
+        }
+    }
+
     companion object {
         fun failure(code: String, message: String): JSObject =
             JSObject().put("ok", false).put("error", JSObject().put("code", code).put("message", message))

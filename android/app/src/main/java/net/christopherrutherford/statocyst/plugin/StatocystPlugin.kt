@@ -1832,6 +1832,8 @@ class StatocystPlugin : Plugin() {
         .put("sourceKind", t.sourceKind)
         .put("sourceLabel", t.sourceLabel)
         .put("sourceId", t.sourceId)
+        .put("jellyfinServerId", if (t.sourceKind.startsWith("jellyfin") && t.serverId.isNotEmpty()) t.serverId else null)
+        .put("jellyfinItemId", if (t.sourceKind.startsWith("jellyfin")) t.path.ifEmpty { t.id.removePrefix("jf-") } else null)
         .put("trackNo", t.trackNo)
         .put("year", t.year)
         .put("genre", t.genre)
