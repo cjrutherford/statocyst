@@ -1,5 +1,5 @@
 // CPace-X25519-SHA512 (draft-irtf-cfrg-cpace-20) plus the Statocyst key confirmation, per
-// statocyst-relay-plugin/PROTOCOL.md section 2. node:crypto only; field math uses BigInt.
+// statocyst-relay-plugin/PROTOCOL.md section 2. node:crypto only; the Elligator2 field math is constant-time (fieldct.ts).
 import {
   createHash,
   createHmac,
@@ -9,8 +9,8 @@ import {
   randomBytes,
   timingSafeEqual,
 } from 'node:crypto';
+import { elligator2, unpack } from './fieldct';
 
-const P = (1n << 255n) - 19n;
 const DSI = Buffer.from('CPace255');
 const sha512 = (b: Buffer): Buffer => createHash('sha512').update(b).digest();
 
@@ -31,45 +31,10 @@ export function generatorString(prs: Buffer, ci: Buffer, sid: Buffer, sIn = 128)
   return lvCat(DSI, prs, Buffer.alloc(zpad), ci, sid);
 }
 
-function modpow(b: bigint, e: bigint, m: bigint): bigint {
-  let r = 1n;
-  b %= m;
-  while (e > 0n) {
-    if (e & 1n) r = (r * b) % m;
-    b = (b * b) % m;
-    e >>= 1n;
-  }
-  return r;
-}
-const mod = (x: bigint): bigint => ((x % P) + P) % P;
-const inv0 = (x: bigint): bigint => modpow(mod(x), P - 2n, P);
-const le2int = (b: Buffer): bigint => {
-  let r = 0n;
-  for (let i = b.length - 1; i >= 0; i--) r = (r << 8n) | BigInt(b[i] as number);
-  return r;
-};
-const int2le = (x: bigint): Buffer => {
-  const o = Buffer.alloc(32);
-  for (let i = 0; i < 32; i++) {
-    o[i] = Number(x & 0xffn);
-    x >>= 8n;
-  }
-  return o;
-};
-
-/** Elligator 2 map to curve25519 (RFC 9380 / CPace draft A.5, Z = 2). */
-function elligator2(r: bigint): bigint {
-  const A = 486662n;
-  const v = mod(-A * inv0(1n + 2n * r * r));
-  const e = modpow(mod(v ** 3n + A * v * v + v), (P - 1n) / 2n, P);
-  const eps = e === P - 1n ? -1n : e;
-  return mod(eps * v - (1n - eps) * A * inv0(2n));
-}
-
 export function calculateGenerator(prs: Buffer, ci: Buffer, sid: Buffer): Buffer {
   const h = Buffer.from(sha512(generatorString(prs, ci, sid)).subarray(0, 32));
   h[31] = (h[31] as number) & 0x7f;
-  return int2le(elligator2(le2int(h)));
+  return Buffer.from(elligator2(unpack(h)));
 }
 
 const PKCS8 = Buffer.from('302e020100300506032b656e04220420', 'hex');
@@ -79,8 +44,15 @@ const SPKI = Buffer.from('302a300506032b656e032100', 'hex');
 export function x25519(scalar: Buffer, u: Buffer): Buffer {
   const priv = createPrivateKey({ key: Buffer.concat([PKCS8, scalar]), format: 'der', type: 'pkcs8' });
   const pub = createPublicKey({ key: Buffer.concat([SPKI, u]), format: 'der', type: 'spki' });
-  const out = diffieHellman({ privateKey: priv, publicKey: pub });
-  if (out.every((b) => b === 0)) throw new Error('low-order point');
+  let out: Buffer;
+  try {
+    out = diffieHellman({ privateKey: priv, publicKey: pub });
+  } catch {
+    throw new Error('low-order point'); // OpenSSL refuses an all-zero shared secret
+  }
+  let acc = 0;
+  for (const b of out) acc |= b; // constant-time zero test
+  if (acc === 0) throw new Error('low-order point');
   return out;
 }
 
