@@ -762,7 +762,7 @@ final class DownloadManager {
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         request.setValue(JellyfinAuth.header(token: session.token), forHTTPHeaderField: "Authorization")
-        request = RelayHTTP.prepare(request) // debug dev override for a paired relay host; otherwise unchanged
+        request = RelayHTTP.prepare(request, sessionHandlesDev: false) // background session cannot host a URLProtocol: DEBUG override is the legacy IP rewrite (no SNI)
         try BackgroundDownloadSession.shared.download(
             trackId: trackId,
             request: request,

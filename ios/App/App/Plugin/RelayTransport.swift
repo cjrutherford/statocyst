@@ -113,7 +113,7 @@ enum RelayChallenge {
         return nil
     }
 
-    private static func record(_ e: RelayError) { lock.lock(); lastFailure = (e, Date()); lock.unlock() }
+    static func record(_ e: RelayError) { lock.lock(); lastFailure = (e, Date()); lock.unlock() }
 
     static func handlesHost(_ host: String, _ cfg: RelayService.Config) -> Bool {
         let h = host.lowercased()
@@ -177,8 +177,16 @@ enum RelayHTTP {
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
         config.urlCache = nil
+        installDev(config)
         return URLSession(configuration: config, delegate: RelaySessionDelegate(), delegateQueue: nil)
     }()
+
+    /// DEBUG only: lets a session serve relay requests with a `resolve` dev override through RelayDevProtocol (SNI on the relay host).
+    static func installDev(_ config: URLSessionConfiguration) {
+        #if DEBUG
+        config.protocolClasses = [RelayDevProtocol.self] + (config.protocolClasses ?? [])
+        #endif
+    }
 
     static func isRelay(_ url: URL?) -> Bool {
         guard let url = url, let cfg = RelayService.shared.current() else { return false }
@@ -190,13 +198,16 @@ enum RelayHTTP {
         isRelay(url) ? session : fallback
     }
 
-    /// Debug dev override: points a relay URL at the dev target (host and port) and keeps the original Host header.
-    /// Release builds have no overrides, so this returns the request unchanged. No SNI is sent for an IP literal.
-    static func prepare(_ req: URLRequest) -> URLRequest {
+    /// Debug dev override. Release builds have no overrides, so this returns the request unchanged. In DEBUG, a session built
+    /// with `installDev` (the default) keeps the relay URL as is and RelayDevProtocol connects to the override ip:port with SNI
+    /// on the relay host. A session that cannot host a URLProtocol (a background download session) passes
+    /// `sessionHandlesDev: false` and gets the legacy rewrite to the dev IP with the original Host header, which sends no SNI.
+    static func prepare(_ req: URLRequest, sessionHandlesDev: Bool = true) -> URLRequest {
         guard let url = req.url, let cfg = RelayService.shared.current(),
               RelayRouting.matches(relayHost: cfg.identity.relayHost, url: url.absoluteString),
               let host = url.host, let target = cfg.dev.target(host),
               var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return req }
+        if sessionHandlesDev { return req }
         comps.host = target.host
         comps.port = target.port ?? url.port
         var out = req

@@ -57,6 +57,7 @@ enum RelayMediaProxy {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.urlCache = nil
+        RelayHTTP.installDev(config)
         let urlSession = URLSession(configuration: config, delegate: streamer, delegateQueue: queue)
         _ = RelayChallenge.takeFailure()
         let task = urlSession.dataTask(with: req)
