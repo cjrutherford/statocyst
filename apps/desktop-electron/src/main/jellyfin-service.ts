@@ -127,6 +127,19 @@ export class JellyfinService {
     }
   }
 
+  /** The server URL and decrypted token for a server entry, or null when it is unknown or signed out. */
+  async resolveServerSession(serverId: string): Promise<{ serverUrl: string; token: string } | null> {
+    const server = await this.options.database.getJellyfinServer(serverId);
+    if (!server) return null;
+    const account = await this.options.database.getJellyfinAccount(server.id);
+    if (!account) return null;
+    try {
+      return { serverUrl: server.url, token: await this.options.codec.decrypt(account.tokenCiphertext) };
+    } catch {
+      return null;
+    }
+  }
+
   async addServer(url: string): Promise<JellyfinResult<JellyfinServerView>> {
     const normalized = normalizeBaseUrl(url);
     if (!normalized) return fail('INVALID_URL', 'The server URL is not valid');

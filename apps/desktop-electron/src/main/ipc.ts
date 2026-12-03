@@ -30,6 +30,7 @@ import type { SettingsService } from './settings-service';
 import type { JellyfinService } from './jellyfin-service';
 import type { PodcastService } from './podcast-service';
 import type { RelayService } from './relay/service';
+import type { ShareClient } from './relay/shares';
 
 export interface IpcContext {
   getWindow: () => BrowserWindow | null;
@@ -43,6 +44,7 @@ export interface IpcContext {
   settings: SettingsService;
   jellyfin: JellyfinService;
   relay: RelayService;
+  shares: ShareClient;
   podcast: PodcastService;
   downloads: DownloadService;
   cache: CacheManager;
@@ -404,6 +406,15 @@ export function registerIpc(context: IpcContext): void {
   });
   handle(CHANNELS.relayStatus, () => context.relay.status());
   handle(CHANNELS.relayUnpair, () => context.relay.unpair());
+  handle(CHANNELS.relayShareCreate, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.createShare(input["serverId"], input["itemId"], input["expiresInHours"]);
+  });
+  handle(CHANNELS.relayShareList, (args: unknown) => context.shares.listShares(((args ?? {}) as Record<string, unknown>)["serverId"]));
+  handle(CHANNELS.relayShareDelete, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.deleteShare(input["serverId"], input["id"]);
+  });
 
   handle(CHANNELS.jellyfinEncryptionAvailable, () => context.jellyfin.encryptionAvailable());
 

@@ -412,7 +412,16 @@ export type RelayErrorCode =
   | 'timeout'
   | 'protocol_error'
   | 'storage_unavailable'
-  | 'internal_error';
+  | 'internal_error'
+  // Song sharing (sender API).
+  | 'not_paired'
+  | 'not_relay_server'
+  | 'missing_token'
+  | 'forbidden'
+  | 'sharing_disabled'
+  | 'rate_limited'
+  | 'jellyfin_unavailable'
+  | 'not_found';
 
 export interface RelayError {
   code: RelayErrorCode;
@@ -433,10 +442,34 @@ export interface RelayStatus {
   certNotAfter: string | null;
 }
 
+/** A freshly created share link. The plugin returns `url` only once. */
+export interface ShareLink {
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+
+export type ShareStatus = 'active' | 'played' | 'expired';
+
+export interface ShareSummary {
+  id: string;
+  itemId: string;
+  title: string;
+  artist: string;
+  createdAt: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  status: ShareStatus;
+}
+
 export interface RelayBridge {
   pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>>;
   status(): Promise<RelayStatus>;
   unpair(): Promise<RelayStatus>;
+  /** Single-use song share links over the paired relay. Absent on hosts without share support. */
+  createShare?(serverId: string, itemId: string, expiresInHours?: number): Promise<RelayResult<ShareLink>>;
+  listShares?(serverId: string): Promise<RelayResult<ShareSummary[]>>;
+  deleteShare?(serverId: string, id: string): Promise<RelayResult<null>>;
 }
 
 export interface ElectronBridgeError {

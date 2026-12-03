@@ -43,6 +43,9 @@ export const CHANNELS = {
   relayPair: 'relay:pair',
   relayStatus: 'relay:status',
   relayUnpair: 'relay:unpair',
+  relayShareCreate: 'relay:share-create',
+  relayShareList: 'relay:share-list',
+  relayShareDelete: 'relay:share-delete',
 
   podcastListFeeds: 'podcast:list-feeds',
   podcastAddFeed: 'podcast:add-feed',

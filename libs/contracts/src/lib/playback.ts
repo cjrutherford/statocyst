@@ -75,6 +75,9 @@ export interface Track {
   sourceLabel: string;
   /** Runtime source kind: `local`, `demo`, `jellyfin`, or `podcast`. Optional for older hosts. */
   sourceKind?: string;
+  /** Jellyfin tracks: the server id and item id the host knows them by (used for relay share links). */
+  jellyfinServerId?: string | null;
+  jellyfinItemId?: string | null;
   /** Media kind; absent on older hosts means music. */
   mediaKind?: MediaKind;
   /** Primary presentation; absent on older hosts means audio. */

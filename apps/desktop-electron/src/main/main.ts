@@ -13,6 +13,7 @@ import { registerIpc, type IpcContext } from './ipc';
 import { JellyfinService } from './jellyfin-service';
 import { SafeStorageTokenCodec } from './credential-store';
 import { devOverrides, RelayService } from './relay/service';
+import { ShareClient } from './relay/shares';
 import { RelayStore } from './relay/store';
 import { strictCodec } from './relay/strict-codec';
 import { LibraryService } from './library-service';
@@ -280,6 +281,11 @@ async function startServices(): Promise<IpcContext> {
     settings,
     jellyfin,
     relay,
+    shares: new ShareClient({
+      status: () => relay.status(),
+      fetch: relay.fetch,
+      resolveServer: (serverId) => jellyfin.resolveServerSession(serverId),
+    }),
     podcast: podcastService,
     downloads: downloads!,
     cache: cache!,

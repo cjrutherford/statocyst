@@ -65,6 +65,15 @@ function toHeaders(init: RequestInit | undefined, input: RequestInfo | URL): Rec
   return out;
 }
 
+/** Some servers (the plugin behind the broker) answer 411 to a chunked POST, so always send a Content-Length. */
+function withLength<T extends Record<string, unknown>>(headers: T, body: unknown): T {
+  if (typeof body !== 'string' && !(body instanceof Uint8Array)) return headers;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() !== 'content-length') out[k] = v;
+  out['content-length'] = typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
+  return out as T;
+}
+
 /**
  * A fetch that only ever talks to the relay host, over the pinned mTLS agent. Redirects are never followed
  * (callers use fetchFollowingRedirects). Any other host is refused so the client certificate cannot leak.
@@ -90,7 +99,7 @@ export function createRelayFetch(identity: RelayIdentity, options: TransportOpti
           port: url.port || 443,
           path: `${url.pathname}${url.search}`,
           method,
-          headers: toHeaders(init, input),
+          headers: withLength(toHeaders(init, input), body),
           signal: init?.signal ?? undefined,
         },
         (response) => {

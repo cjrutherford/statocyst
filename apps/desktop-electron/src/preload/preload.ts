@@ -21,6 +21,8 @@ import {
   type JellyfinServerView,
   type RelayResult,
   type RelayStatus,
+  type ShareLink,
+  type ShareSummary,
   type JellyfinSyncSummary,
   type LibraryStats,
   type TrackLyrics,
@@ -162,6 +164,12 @@ const bridge: StatocystBridge = {
       ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
     status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
     unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
+    createShare: (serverId: string, itemId: string, expiresInHours?: number) =>
+      ipcRenderer.invoke(CHANNELS.relayShareCreate, { serverId, itemId, expiresInHours }) as Promise<RelayResult<ShareLink>>,
+    listShares: (serverId: string) =>
+      ipcRenderer.invoke(CHANNELS.relayShareList, { serverId }) as Promise<RelayResult<ShareSummary[]>>,
+    deleteShare: (serverId: string, id: string) =>
+      ipcRenderer.invoke(CHANNELS.relayShareDelete, { serverId, id }) as Promise<RelayResult<null>>,
   },
   podcast: {
     listFeeds: () =>

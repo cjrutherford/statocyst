@@ -42,6 +42,9 @@ export interface StoredTrack extends Track {
   lastPlayedAt: string | null;
   playCount: number;
   sourceKind: 'local' | 'demo' | 'jellyfin' | 'podcast';
+  /** Jellyfin tracks: the server entry id (the source's root) and the Jellyfin item id. */
+  jellyfinServerId?: string | null;
+  jellyfinItemId?: string | null;
   jellyfinImageTag: string | null;
   mediaKind: MediaKind;
   mediaForm: MediaForm;
@@ -431,6 +434,8 @@ function toTrack(row: Row): StoredTrack {
     sourceId: text(row, 'source_id'),
     sourceLabel: text(row, 'source_label'),
     sourceKind: text(row, 'source_kind') as StoredTrack['sourceKind'],
+    jellyfinServerId: text(row, 'source_kind') === 'jellyfin' ? nullableText(row, 'source_root') : null,
+    jellyfinItemId: text(row, 'source_kind') === 'jellyfin' ? text(row, 'path') : null,
     jellyfinImageTag,
     mediaKind: (nullableText(row, 'media_kind') as MediaKind | null) ?? 'music',
     mediaForm: (nullableText(row, 'media_form') as MediaForm | null) ?? 'audio',
@@ -713,7 +718,7 @@ function toPodcastEpisode(row: Row): StoredPodcastEpisode {
 }
 
 const TRACK_SELECT = `
-  SELECT m.*, s.label AS source_label, s.kind AS source_kind
+  SELECT m.*, s.label AS source_label, s.kind AS source_kind, s.root_path AS source_root
   FROM media_item m
   JOIN media_source s ON s.id = m.source_id
 `;

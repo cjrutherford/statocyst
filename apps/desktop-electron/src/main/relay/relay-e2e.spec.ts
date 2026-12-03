@@ -9,6 +9,7 @@ import type { ClientIdentity } from '@statocyst/jellyfin-client';
 import type { TokenCodec } from '../credential-store';
 import { proxyRemoteStream } from '../protocol';
 import { RelayService, devOverrides } from './service';
+import { ShareClient } from './shares';
 import { RelayStore } from './store';
 
 vi.mock('electron', () => ({ protocol: { handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() }, net: {} }));
@@ -61,11 +62,13 @@ describe.skipIf(!RUN)('relay end to end (real main-process modules)', () => {
   let dir: string;
   let relay: RelayService;
   let token = '';
+  let rootPem = '';
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'relay-e2e-'));
     const rootPath = join(dir, 'root.pem');
-    writeFileSync(rootPath, await pebbleRoot());
+    rootPem = await pebbleRoot();
+    writeFileSync(rootPath, rootPem);
     const overrides = devOverrides(
       { STATOCYST_RELAY_EXTRA_CA: rootPath, STATOCYST_RELAY_RESOLVE: `${HOST}=${EDGE}` } as NodeJS.ProcessEnv,
       false,
@@ -126,5 +129,57 @@ describe.skipIf(!RUN)('relay end to end (real main-process modules)', () => {
 
     // A relay-bypassing request must be refused: the tunnel enforces client certificates.
     await expect(fetch(`${base}/System/Info/Public`)).rejects.toBeDefined();
+  }, 120_000);
+  it('creates, lists and revokes a share link with the desktop share client; the link serves the tap page anonymously', async () => {
+    expect(relay.status().paired).toBe(true);
+    const base = `https://${HOST}`;
+    const auth = await authenticate(base, ADMIN_USER, ADMIN_PASS, identity, relay.fetch);
+    let items: Awaited<ReturnType<typeof listAudioItems>>['items'] = [];
+    for (let i = 0; i < 30 && items.length === 0; i++) {
+      items = (await listAudioItems(base, auth.user.id, auth.accessToken, identity, { limit: 50 }, relay.fetch)).items;
+      if (items.length === 0) await new Promise((r) => setTimeout(r, 2000));
+    }
+    const shares = new ShareClient({
+      status: () => relay.status(),
+      fetch: relay.fetch,
+      resolveServer: async () => ({ serverUrl: base, token: auth.accessToken }),
+    });
+
+    const created = await shares.createShare('srv', items[0].id, 24);
+    expect(JSON.stringify(created)).toContain('"ok":true');
+    if (!created.ok) return;
+    expect(created.value.url).toMatch(new RegExp(`^https://${HOST.replace(/\./g, '\\.')}/s/`));
+
+    const listed = await shares.listShares('srv');
+    expect(listed.ok && listed.value.some((s) => s.id === created.value.id && s.status === 'active')).toBe(true);
+
+    // Anonymous (no device certificate) GET: the tap page, which a plain GET must not consume.
+    const page = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      https
+        .get(
+          { host: EDGE, servername: HOST, path: new URL(created.value.url).pathname, headers: { Host: HOST }, ca: rootPem, checkServerIdentity: () => undefined },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString() }));
+          },
+        )
+        .on('error', reject);
+    });
+    expect(page.status).toBe(200);
+    expect(page.text.toLowerCase()).toMatch(/tap|play/);
+    const again = await shares.listShares('srv');
+    expect(again.ok && again.value.find((s) => s.id === created.value.id)?.status).toBe('active');
+
+    expect(await shares.deleteShare('srv', created.value.id)).toEqual({ ok: true, value: null });
+    expect(await shares.deleteShare('srv', created.value.id)).toMatchObject({ ok: false, error: { code: 'not_found' } });
+
+    // A server that is not the relay host is refused before any request is made.
+    const other = new ShareClient({
+      status: () => relay.status(),
+      fetch: relay.fetch,
+      resolveServer: async () => ({ serverUrl: 'https://jellyfin.example.invalid', token: 't' }),
+    });
+    expect(await other.listShares('x')).toMatchObject({ ok: false, error: { code: 'not_relay_server' } });
   }, 120_000);
 });
