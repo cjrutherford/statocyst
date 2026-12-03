@@ -62,6 +62,11 @@ export class RelayStore {
     await rename(tmp, this.options.path);
   }
 
+  /** True when a pairing could be saved. Checked before pairing so a code attempt is not spent on an unsaveable result. */
+  async canSave(): Promise<boolean> {
+    return this.options.allowPlaintext || (await this.options.codec.isAvailable());
+  }
+
   async clear(): Promise<void> {
     await rm(this.options.path, { force: true });
   }

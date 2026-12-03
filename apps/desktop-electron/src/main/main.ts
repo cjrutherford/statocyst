@@ -1,5 +1,5 @@
 import './schemes';
-import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, safeStorage, session, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { JellyfinService } from './jellyfin-service';
 import { SafeStorageTokenCodec } from './credential-store';
 import { devOverrides, RelayService } from './relay/service';
 import { RelayStore } from './relay/store';
+import { strictCodec } from './relay/strict-codec';
 import { LibraryService } from './library-service';
 import { DownloadService } from './download-service';
 import { CacheManager } from './cache-manager';
@@ -161,7 +162,8 @@ async function startServices(): Promise<IpcContext> {
   const relay = new RelayService({
     store: new RelayStore({
       path: join(dataDirectory, 'relay.json'),
-      codec: new SafeStorageTokenCodec(),
+      // Fail closed when Linux falls back to the basic_text backend (a fixed, public key).
+      codec: strictCodec(new SafeStorageTokenCodec(), () => safeStorage.getSelectedStorageBackend?.()),
       allowPlaintext: !app.isPackaged && process.env['STATOCYST_RELAY_PLAINTEXT'] === '1',
     }),
     logger,

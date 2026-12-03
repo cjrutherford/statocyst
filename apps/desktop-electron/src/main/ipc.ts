@@ -396,7 +396,11 @@ export function registerIpc(context: IpcContext): void {
 
   handle(CHANNELS.relayPair, (args: unknown) => {
     const input = (args ?? {}) as Record<string, unknown>;
-    return context.relay.pair(String(input['host'] ?? ''), String(input['code'] ?? ''), String(input['deviceName'] ?? ''));
+    const { host, code, deviceName } = input;
+    if (typeof host !== 'string' || typeof code !== 'string' || typeof deviceName !== 'string') {
+      return { ok: false, error: { code: 'invalid_input', message: 'Host, code and device name must be text.' } };
+    }
+    return context.relay.pair(host, code, deviceName);
   });
   handle(CHANNELS.relayStatus, () => context.relay.status());
   handle(CHANNELS.relayUnpair, () => context.relay.unpair());

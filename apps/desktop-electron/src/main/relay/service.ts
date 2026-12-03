@@ -120,8 +120,17 @@ export class RelayService {
     }
   }
 
+  private pairing = false;
+
   async pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>> {
+    if (this.pairing) {
+      return { ok: false, error: { code: 'invalid_input', message: 'A pairing is already in progress.' } };
+    }
+    this.pairing = true;
     try {
+      if (!(await this.options.store.canSave())) {
+        throw new RelayError('storage_unavailable', 'No secure credential storage is available, so the pairing cannot be saved.');
+      }
       const pairOptions: PairOptions = {
         host,
         code,
@@ -145,6 +154,8 @@ export class RelayService {
         error instanceof RelayError ? error : new RelayError('internal_error', 'Pairing failed unexpectedly.');
       this.options.logger?.warn('relay.pair.failed', { code: failure.code });
       return { ok: false, error: { code: failure.code, message: failure.message } };
+    } finally {
+      this.pairing = false;
     }
   }
 
