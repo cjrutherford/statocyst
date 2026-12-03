@@ -328,7 +328,7 @@ frame = type:u8 | streamId:u32 | length:u32 | payload
 | **1. Proof of concept** | Broker and tunnel protocol, device pairing with PAKE + mTLS, Statocyst desktop `relay` endpoint with pinning | Done locally: desktop pairs, plays and seeks through the relay on Jellyfin 10.10.7 and 12.4. |
 | **2. Product** | Control plane with magic links, Stripe ($1/mo, $10/yr), link codes, entitlements, plugin dashboard, Android and iOS clients, limits, plugin repo manifest and release packaging, complimentary access, production deploy bundle | Local e2e from sign-up to playback against a fixture Jellyfin, on both Jellyfin versions. |
 | **3. Hardening** (done locally, 2026-12-02) | CT monitoring (against a fake log locally), fail2ban rules, abuse tooling, metrics, alert rules and dashboards, token rotation, privacy policy draft, load test, internal security review and a review packet for the external reviewer, constant-time Elligator2 | 500 concurrent streams on one node within the targets (local load test). Internal review findings closed. |
-| **4. Later** | "Allow any Jellyfin client" toggle (with plugin-side auth rate limiting). **Free direct mode:** UPnP/NAT-PMP on the plugin, `<id>.direct.<domain>` DNS updated by the control plane, a second SAN on the same certificate, same pins and mTLS, ranked above relay. Optional NAT hole-punching. | — |
+| **4. Later** | **Song sharing** (see [Song sharing](#song-sharing-planned)). "Allow any Jellyfin client" toggle (with plugin-side auth rate limiting). **Free direct mode:** UPnP/NAT-PMP on the plugin, `<id>.direct.<domain>` DNS updated by the control plane, a second SAN on the same certificate, same pins and mTLS, ranked above relay. Optional NAT hole-punching. | — |
 | **5. Launch (manual actions)** | Everything that needs the owner, an account or the real world: choose and register the relay domain; record VPS specs and traffic; Cloudflare zone and scoped API token, then test the Cloudflare DNS provider; **file the Public Suffix List request (weeks of lead time)**; pick the email provider and set SPF/DKIM/DMARC; Stripe products, prices, webhook and portal config; create the GitHub repos (plugin public, relay private), choose the plugin licence and publish the manifest; deploy the stack to the VPS; point CT monitoring at real log URLs and keys and wire Alertmanager delivery; enable fail2ban ban actions and log shipping on the VPS; node exporter and certificate probes; run the load test on the real VPS; dry-run secret rotations against real providers (Cloudflare, Stripe, ACME account key, SMTP); iOS build and AVPlayer mTLS test on a real device; device exporter calls (Conscrypt, Network.framework) on real phones; playback from a real CGNAT network; packet capture on the relay host; external security review and closing its findings; legal review of the privacy policy and terms | Paid sign-up to playback in under 5 minutes on the live service. External review findings closed. |
 
 ## Phase 0 findings (local spikes, 2026-12-02)
@@ -365,6 +365,36 @@ plugin is in `statocyst-relay-plugin`.
   - the Public Suffix List filing;
   - iOS `AVPlayer` with mTLS through the loopback proxy;
   - Conscrypt and Network.framework exporter calls on devices.
+
+## Song sharing (planned)
+
+A Statocyst user shares one track with someone who doesn't have Statocyst. The link is
+single use and carries its own credential, and it opens a slim web player served by the
+plugin, with links to the full Statocyst experience.
+
+- **Link:** `https://<id>.tunnel.<domain>/s/<token>`. The token is 32 random bytes,
+  stored by the plugin only as a SHA-256 hash, and bound to one track. The sender can
+  set an expiry (default 7 days) and revoke the link. The relay still sees only encrypted
+  bytes: the plugin's publicly trusted certificate works in any browser.
+- **mTLS exception:** the plugin requests a client certificate but no longer requires it.
+  A connection without a device certificate may reach only `/s/*` and the player's static
+  assets. Everything else still needs a device certificate.
+- **"Single use, listened at least once":** opening the link shows a "Tap to play" page.
+  A plain GET never consumes the token, so chat-app link previews and mail scanners can't
+  use it up. The first play (POST) consumes the token and swaps it for a short-lived
+  cookie session for that track only. The session covers all the Range requests and
+  seeks one listen needs and stays valid for a few hours, so the recipient can finish and
+  replay within it. After that the link is dead.
+- **Player:** a slim page with cover art, title, artist, play/pause and a seek bar. It
+  streams a transcoded copy (about 192 kbps AAC/Opus). There is no download button and no
+  library browsing. It has "Get Statocyst" and "Open in Statocyst" links.
+- **Sender side:** "Share" in the track menu on desktop and mobile. It calls an mTLS
+  plugin API to create the link and opens the system share sheet. The plugin config page
+  lists active share links with revoke, and the Jellyfin admin can turn sharing off.
+- **Limits:** a per-device rate limit on link creation, shares count toward the tunnel's
+  bandwidth, and abuse reports for a hostname already reach the admin console.
+- **Non-relay servers:** the same endpoint could work on a server's own public URL
+  later; v1 is relay only.
 
 ## Alternatives considered
 
