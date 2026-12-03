@@ -487,7 +487,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
             let started = supported && self.playback.startPictureInPicture()
             let reason: Any = !supported
                 ? "This device does not support picture-in-picture"
-                : (started ? NSNull() : "Picture-in-picture could not be started")
+                : (started ? NSNull() as Any : "Picture-in-picture could not be started" as Any)
             call.resolve([
                 "entered": started,
                 "supported": supported,
