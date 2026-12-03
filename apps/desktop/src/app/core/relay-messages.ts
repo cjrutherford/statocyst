@@ -95,6 +95,14 @@ const FAILURES: Record<RelayErrorCode, RelayFailure> = {
     title: 'Link not found',
     hint: 'This share link no longer exists. Refresh the list.',
   },
+  no_public_url: {
+    title: 'No public address',
+    hint: 'Set a public HTTPS address in the Statocyst plugin settings',
+  },
+  plugin_missing: {
+    title: 'Plugin not available',
+    hint: 'Install or update the Statocyst plugin on this server',
+  },
 };
 
 export function relayFailure(code: RelayErrorCode | string): RelayFailure {

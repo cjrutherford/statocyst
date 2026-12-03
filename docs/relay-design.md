@@ -399,8 +399,40 @@ plugin, with links to the full Statocyst experience.
   lists active share links with revoke, and the Jellyfin admin can turn sharing off.
 - **Limits:** a per-device rate limit on link creation, shares count toward the tunnel's
   bandwidth, and abuse reports for a hostname already reach the admin console.
-- **Non-relay servers:** the same endpoint could work on a server's own public URL
-  later; v1 is relay only.
+- **Non-relay servers:** see Direct mode below.
+
+### Direct mode (no relay, subscription or device certificate)
+
+A user whose Jellyfin is already on a public HTTPS DNS name shares single-use links for
+free. The plugin serves the same share page on Jellyfin's own address, under
+`https://<jellyfin>/StatocystShare/<token>` (assets under `/StatocystShare/_/`). It reuses
+the relay's share handler, token store (SHA-256 hash only, atomic single use) and cookie
+session. A token created in one mode answers 404 on the other mode's route.
+
+- **Sender API** (plugin, authenticated with the Jellyfin token, no device cert):
+  `GET /StatocystRelay/DirectShares/Info` (`{enabled, baseUrl, reason}`),
+  `POST /StatocystRelay/DirectShares`, `GET /StatocystRelay/DirectShares`,
+  `DELETE /StatocystRelay/DirectShares/{id}`. Errors: 400, 401, 403, 409 `no_public_url`,
+  429, 502. Shares belong to the Jellyfin user and are rate limited per user.
+- **Base URL rule:** the plugin's Public URL setting (https only), else Jellyfin's
+  PublishedServerUrl (https), else derived from the request when it is https on a public
+  DNS name. Otherwise creation fails with `no_public_url` ("Set a public HTTPS address in
+  the Statocyst plugin settings"). The plugin never does a DNS lookup; "public" is lexical
+  (`isPublicShareHost` in `libs/contracts`, `PublicHost` in the plugin): no IP literals,
+  localhost, single labels or `.local .lan .home.arpa .internal .localdomain`.
+- **App rule** (`shareTarget`): relay when the track's server is the paired relay host
+  (relay wins); otherwise direct when the server is connected, https on a public DNS
+  name, and `DirectShares/Info` said enabled (probed once per server, cached, errors mean
+  not available). A 404 from the direct API shows "Install or update the Statocyst plugin
+  on this server".
+- **Transport per platform:** Electron main uses plain fetch (no redirects, token header)
+  via `relay:share-*` IPC with a `mode` argument and `relay:share-direct-info`; Android
+  `RelayShares.execute(direct = true)` over `HttpURLConnection`; iOS
+  `RelayShareClient.execute(direct: true)` over `URLSession.shared` (written, not
+  compiled). Capacitor methods take `mode: "direct"`; the relay path is unchanged.
+- **Deep link:** `statocyst://track/<id>?host=<jellyfin host>` (no port) resolves to the
+  configured server with that hostname, exactly like the relay form.
+- **Shared links panel** lists relay and direct shares, each revoked in its own mode.
 
 ## Alternatives considered
 

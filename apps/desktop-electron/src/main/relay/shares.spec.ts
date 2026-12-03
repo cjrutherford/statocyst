@@ -100,4 +100,59 @@ describe('ShareClient', () => {
     expect(await make(vi.fn().mockRejectedValue(Object.assign(new Error('t'), { name: 'TimeoutError' }))).listShares('srv')).toMatchObject({ ok: false, error: { code: 'timeout' } });
     expect(await make(vi.fn().mockRejectedValue(new Error('ECONNREFUSED'))).listShares('srv')).toMatchObject({ ok: false, error: { code: 'unreachable' } });
   });
+
+  describe('direct mode', () => {
+    const pub = { serverUrl: 'https://jelly.example.com', token: 'tok' };
+    const makeDirect = (direct: ReturnType<typeof vi.fn>, opts: { status?: RelayStatus; server?: { serverUrl: string; token: string } | null } = {}) =>
+      new ShareClient({
+        status: () => opts.status ?? unpaired,
+        fetch: vi.fn() as unknown as typeof fetch,
+        directFetch: direct as unknown as typeof fetch,
+        resolveServer: async () => (opts.server === undefined ? pub : opts.server),
+      });
+
+    it('creates on the Jellyfin address over plain fetch with no relay pairing', async () => {
+      const f = vi.fn().mockResolvedValue(json(201, { id: 'd1', url: 'https://jelly.example.com/StatocystShare/abc', expiresAt: 'e', mode: 'direct' }));
+      const r = await makeDirect(f).createShare('srv', 'item1', 24, 'direct');
+      expect(r).toMatchObject({ ok: true, value: { id: 'd1' } });
+      const [url, init] = f.mock.calls[0];
+      expect(url).toBe('https://jelly.example.com/StatocystRelay/DirectShares');
+      expect(init.headers['X-Emby-Token']).toBe('tok');
+      expect(init.redirect).toBe('error');
+    });
+
+    it('keeps a Jellyfin base path and uses the Info, list and delete routes', async () => {
+      const f = vi.fn()
+        .mockResolvedValueOnce(json(200, { enabled: true, baseUrl: 'https://jelly.example.com/jf', reason: null }))
+        .mockResolvedValueOnce(json(200, []))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const c = makeDirect(f, { server: { serverUrl: 'https://jelly.example.com/jf/', token: 't' } });
+      expect(await c.directShareInfo('srv')).toEqual({ ok: true, value: { enabled: true, baseUrl: 'https://jelly.example.com/jf', reason: null } });
+      expect(await c.listShares('srv', 'direct')).toEqual({ ok: true, value: [] });
+      expect(await c.deleteShare('srv', 'abc', 'direct')).toEqual({ ok: true, value: null });
+      expect(f.mock.calls.map((x) => x[0])).toEqual([
+        'https://jelly.example.com/jf/StatocystRelay/DirectShares/Info',
+        'https://jelly.example.com/jf/StatocystRelay/DirectShares',
+        'https://jelly.example.com/jf/StatocystRelay/DirectShares/abc',
+      ]);
+    });
+
+    it('refuses non-public or non-https servers without calling out', async () => {
+      const f = vi.fn();
+      for (const serverUrl of ['http://jelly.example.com', 'https://192.168.1.5', 'https://nas.local', 'https://jellyfin']) {
+        expect(await makeDirect(f, { server: { serverUrl, token: 't' } }).listShares('srv', 'direct'), serverUrl).toMatchObject({ ok: false });
+      }
+      expect(await makeDirect(f).listShares('srv', 'bogus')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+      expect(f).not.toHaveBeenCalled();
+    });
+
+    it('maps no_public_url (409) and a bare 404 to the friendly codes', async () => {
+      expect(await makeDirect(vi.fn().mockResolvedValue(json(409, { error: 'no_public_url' }))).createShare('srv', 'i', undefined, 'direct'))
+        .toMatchObject({ ok: false, error: { code: 'no_public_url' } });
+      expect(await makeDirect(vi.fn().mockResolvedValue(new Response('', { status: 404 }))).directShareInfo('srv'))
+        .toMatchObject({ ok: false, error: { code: 'plugin_missing' } });
+      expect(await makeDirect(vi.fn().mockResolvedValue(json(404, { error: 'not_found' }))).deleteShare('srv', 'a', 'direct'))
+        .toMatchObject({ ok: false, error: { code: 'not_found' } });
+    });
+  });
 });

@@ -74,4 +74,23 @@ class RelaySharesTest {
         assertEquals("unreachable", code(RelayShares.transportError(java.io.IOException("x"))))
         assertEquals("tls_failed", code(RelayShares.transportError(java.io.IOException("w", RelayError("tls_failed", "t")))))
     }
+
+    @Test fun directBaseOnlyForPublicHttps() {
+        assertEquals("https://jelly.example.com", RelayShares.directBase("https://Jelly.Example.com/"))
+        assertEquals("https://jelly.example.com:8920/jf", RelayShares.directBase("https://jelly.example.com:8920/jf/"))
+        for (bad in listOf("http://jelly.example.com", "https://192.168.1.5", "https://nas.local", "https://jellyfin", "https://localhost:8096", "https://1.2.3.4.5", "https://a_b.example.com")) {
+            assertNull(bad, RelayShares.directBase(bad))
+        }
+        assertNull(RelayShares.directBase(null))
+    }
+
+    @Test fun directErrorsAndInfo() {
+        assertEquals("no_public_url", code(RelayShares.interpret("create", 409, """{"error":"no_public_url"}""", true)))
+        assertEquals("plugin_missing", code(RelayShares.interpret("info", 404, "", true)))
+        assertEquals("not_found", code(RelayShares.interpret("delete", 404, """{"error":"not_found"}""", true)))
+        assertEquals("not_found", code(RelayShares.interpret("delete", 404, "", false)))
+        val info = RelayShares.interpret("info", 200, """{"enabled":true,"baseUrl":"https://j.example.com","reason":null}""", true).getJSONObject("value")
+        assertTrue(info.getBoolean("enabled")); assertEquals("https://j.example.com", info.getString("baseUrl")); assertTrue(info.isNull("reason"))
+        assertEquals("protocol_error", code(RelayShares.interpret("info", 200, """{"enabled":"yes"}""", true)))
+    }
 }

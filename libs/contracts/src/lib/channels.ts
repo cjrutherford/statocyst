@@ -50,6 +50,7 @@ export const CHANNELS = {
   relayShareCreate: 'relay:share-create',
   relayShareList: 'relay:share-list',
   relayShareDelete: 'relay:share-delete',
+  relayShareDirectInfo: 'relay:share-direct-info',
 
   podcastListFeeds: 'podcast:list-feeds',
   podcastAddFeed: 'podcast:add-feed',

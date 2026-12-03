@@ -117,9 +117,50 @@ public enum RelayShares {
         }
     }
 
-    /// 404 always means not_found, whatever the body says.
-    public static func errorFor(status: Int, body: Data) -> RelayError {
-        status == 404 ? RelayError("not_found", error(status: 404, body: body).message) : error(status: status, body: body)
+    /// 404 always means not_found, whatever the body says. On the direct API a bare 404 (no error code) means the plugin is
+    /// missing or too old, so it maps to plugin_missing.
+    public static func errorFor(status: Int, body: Data, direct: Bool = false) -> RelayError {
+        if direct, status == 404 {
+            let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            if ((o?["error"] as? String) ?? "").isEmpty {
+                return RelayError("plugin_missing", "Install or update the Statocyst plugin on this server.")
+            }
+        }
+        return status == 404 ? RelayError("not_found", error(status: 404, body: body).message) : error(status: status, body: body)
+    }
+
+    // MARK: Direct sharing (Jellyfin's own public HTTPS address, no relay)
+
+    public static let directPath = "/StatocystRelay/DirectShares"
+    private static let privateSuffixes = [".localhost", ".local", ".lan", ".home.arpa", ".internal", ".localdomain"]
+
+    /// Same lexical rules as the plugin's PublicHost.IsPublicDnsName. No DNS lookup is made.
+    public static func isPublicHost(_ raw: String?) -> Bool {
+        guard var host = raw?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host.isEmpty || host.count > 253 || host == "localhost" || host.hasPrefix("[") || host.contains(":") { return false }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.count < 2 { return false }
+        for l in labels {
+            if l.isEmpty || l.count > 63 || l.hasPrefix("-") || l.hasSuffix("-") { return false }
+            if !l.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) { return false }
+        }
+        if labels.last!.allSatisfy({ $0.isNumber }) { return false }
+        return !privateSuffixes.contains(where: { host.hasSuffix($0) })
+    }
+
+    /// `https://host[:port][/basepath]` when [serverUrl] is https on a public DNS name, else nil.
+    public static func directBase(serverUrl: String?) -> String? {
+        guard let s = serverUrl, let u = URL(string: s), u.scheme?.lowercased() == "https", let host = u.host, isPublicHost(host) else { return nil }
+        var path = u.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return "https://" + host.lowercased() + (u.port.map { ":\($0)" } ?? "") + path
+    }
+
+    /// Normalises a DirectShares/Info response to {enabled, baseUrl, reason}, nil when malformed.
+    public static func normalizeInfo(_ body: Data) -> [String: Any]? {
+        guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let enabled = o["enabled"] as? Bool else { return nil }
+        return ["enabled": enabled, "baseUrl": (o["baseUrl"] as? String) ?? NSNull(), "reason": (o["reason"] as? String) ?? NSNull()]
     }
 
     static let shareKeys = ["id", "itemId", "title", "artist", "createdAt", "expiresAt", "consumedAt", "status"]

@@ -1,4 +1,4 @@
-import type { RelayErrorCode, RelayResult, RelayStatus, ShareLink, ShareStatus, ShareSummary } from '@statocyst/contracts';
+import { isPublicShareHost, type DirectShareInfo, type RelayErrorCode, type RelayResult, type RelayStatus, type ShareLink, type ShareMode, type ShareStatus, type ShareSummary } from '@statocyst/contracts';
 import { RelayError } from './errors';
 
 /** What the share client needs from the relay service and the Jellyfin service. */
@@ -8,6 +8,8 @@ export interface ShareDeps {
   fetch: typeof fetch;
   /** The stored server URL and decrypted Jellyfin token for a server entry, or null when signed out. */
   resolveServer(serverId: string): Promise<{ serverUrl: string; token: string } | null>;
+  /** Plain HTTPS for direct shares (Jellyfin's own public address, no relay). Defaults to global fetch. */
+  directFetch?: typeof fetch;
   timeoutMs?: number;
 }
 
@@ -21,6 +23,8 @@ const MESSAGES: Partial<Record<RelayErrorCode, string>> = {
   jellyfin_unavailable: 'The Jellyfin server is not responding.',
   not_found: 'That share link no longer exists.',
   bad_request: 'The relay rejected the request.',
+  no_public_url: 'Set a public HTTPS address in the Statocyst plugin settings.',
+  plugin_missing: 'Install or update the Statocyst plugin on this server.',
 };
 
 const PLUGIN_CODES: Record<string, RelayErrorCode> = {
@@ -30,16 +34,21 @@ const PLUGIN_CODES: Record<string, RelayErrorCode> = {
   bad_request: 'bad_request',
   rate_limited: 'rate_limited',
   jellyfin_unavailable: 'jellyfin_unavailable',
+  no_public_url: 'no_public_url',
 };
 
 function fail<T>(code: RelayErrorCode, message?: string): RelayResult<T> {
   return { ok: false, error: { code, message: message ?? MESSAGES[code] ?? 'The share request failed.' } };
 }
 
+const asMode = (m: unknown): ShareMode | null => (m === 'relay' || m === 'direct' ? m : null);
+
 /** Maps a non-success plugin response to a typed failure. Never echoes the response body. */
-export function mapShareHttpError(status: number, body: unknown): RelayErrorCode {
+export function mapShareHttpError(status: number, body: unknown, mode: ShareMode = 'relay'): RelayErrorCode {
   const code = typeof (body as { error?: unknown } | null)?.error === 'string' ? (body as { error: string }).error : '';
   if (PLUGIN_CODES[code]) return PLUGIN_CODES[code];
+  // A 404 on the direct API (not on a share id) means the plugin is not installed or is too old.
+  if (mode === 'direct' && status === 404 && code === '') return 'plugin_missing';
   if (status === 401) return 'missing_token';
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not_found';
@@ -90,11 +99,21 @@ export function parseShareList(body: unknown): ShareSummary[] | null {
   return out;
 }
 
+export function parseDirectInfo(body: unknown): DirectShareInfo | null {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object' || typeof b['enabled'] !== 'boolean') return null;
+  const baseUrl = typeof b['baseUrl'] === 'string' ? b['baseUrl'] : null;
+  const reason = typeof b['reason'] === 'string' ? b['reason'] : null;
+  return { enabled: b['enabled'], baseUrl, reason };
+}
+
 /** Sender side of relay song sharing: calls the plugin's /StatocystRelay/Shares API over the pinned relay connection. */
 export class ShareClient {
   constructor(private readonly deps: ShareDeps) {}
 
-  createShare(serverId: unknown, itemId: unknown, expiresInHours?: unknown): Promise<RelayResult<ShareLink>> {
+  createShare(serverId: unknown, itemId: unknown, expiresInHours?: unknown, mode: unknown = 'relay'): Promise<RelayResult<ShareLink>> {
+    const m = asMode(mode);
+    if (!m) return Promise.resolve(fail('bad_request'));
     if (typeof itemId !== 'string' || !/^[0-9a-zA-Z-]{1,64}$/.test(itemId)) return Promise.resolve(fail('bad_request'));
     const body: { itemId: string; expiresInHours?: number } = { itemId };
     if (expiresInHours !== undefined && expiresInHours !== null) {
@@ -103,19 +122,27 @@ export class ShareClient {
       }
       body.expiresInHours = expiresInHours;
     }
-    return this.call(serverId, 'POST', '', 201, JSON.stringify(body), parseShareLink);
+    return this.call(m, serverId, 'POST', '', 201, JSON.stringify(body), parseShareLink);
   }
 
-  listShares(serverId: unknown): Promise<RelayResult<ShareSummary[]>> {
-    return this.call(serverId, 'GET', '', 200, undefined, parseShareList);
+  listShares(serverId: unknown, mode: unknown = 'relay'): Promise<RelayResult<ShareSummary[]>> {
+    const m = asMode(mode);
+    return m ? this.call(m, serverId, 'GET', '', 200, undefined, parseShareList) : Promise.resolve(fail('bad_request'));
   }
 
-  deleteShare(serverId: unknown, id: unknown): Promise<RelayResult<null>> {
-    if (typeof id !== 'string' || !/^[0-9a-zA-Z_-]{1,128}$/.test(id)) return Promise.resolve(fail('bad_request'));
-    return this.call(serverId, 'DELETE', `/${encodeURIComponent(id)}`, 204, undefined, () => null);
+  deleteShare(serverId: unknown, id: unknown, mode: unknown = 'relay'): Promise<RelayResult<null>> {
+    const m = asMode(mode);
+    if (!m || typeof id !== 'string' || !/^[0-9a-zA-Z_-]{1,128}$/.test(id)) return Promise.resolve(fail('bad_request'));
+    return this.call(m, serverId, 'DELETE', `/${encodeURIComponent(id)}`, 204, undefined, () => null);
+  }
+
+  /** Asks the server's plugin whether direct sharing works there. Needs no relay pairing. */
+  directShareInfo(serverId: unknown): Promise<RelayResult<DirectShareInfo>> {
+    return this.call('direct', serverId, 'GET', '/Info', 200, undefined, parseDirectInfo);
   }
 
   private async call<T>(
+    mode: ShareMode,
     serverId: unknown,
     method: string,
     suffix: string,
@@ -124,8 +151,9 @@ export class ShareClient {
     parse: (json: unknown) => T | null,
   ): Promise<RelayResult<T>> {
     if (typeof serverId !== 'string' || !serverId) return fail('bad_request');
+    const direct = mode === 'direct';
     const status = this.deps.status();
-    if (!status.paired || !status.relayHost) return fail('not_paired');
+    if (!direct && (!status.paired || !status.relayHost)) return fail('not_paired');
     const session = await this.deps.resolveServer(serverId);
     if (!session) return fail('missing_token');
     let base: URL;
@@ -134,10 +162,14 @@ export class ShareClient {
     } catch {
       return fail('not_relay_server');
     }
-    if (base.protocol !== 'https:' || base.hostname !== status.relayHost) return fail('not_relay_server');
-    const url = `${base.origin}/StatocystRelay/Shares${suffix}`;
+    if (base.protocol !== 'https:') return fail('not_relay_server');
+    if (direct ? !isPublicShareHost(base.hostname) : base.hostname !== status.relayHost) return fail('not_relay_server');
+    // Direct: Jellyfin may sit under a base path, so keep it. Relay: the relay host is always the origin.
+    const root = direct ? `${base.origin}${base.pathname.replace(/\/+$/, '')}/StatocystRelay/DirectShares` : `${base.origin}/StatocystRelay/Shares`;
+    const url = `${root}${suffix}`;
+    const doFetch = direct ? (this.deps.directFetch ?? fetch) : this.deps.fetch;
     try {
-      const response = await this.deps.fetch(url, {
+      const response = await doFetch(url, {
         method,
         headers: {
           'X-Emby-Token': session.token,
@@ -145,6 +177,7 @@ export class ShareClient {
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         },
         body,
+        ...(direct ? { redirect: 'error' as const } : {}),
         signal: AbortSignal.timeout(this.deps.timeoutMs ?? 20_000),
       });
       let json: unknown = null;
@@ -156,7 +189,7 @@ export class ShareClient {
           json = null;
         }
       }
-      if (response.status !== okStatus) return fail(mapShareHttpError(response.status, json));
+      if (response.status !== okStatus) return fail(mapShareHttpError(response.status, json, mode));
       const value = parse(json);
       return value === null && okStatus !== 204 ? fail('protocol_error', 'The relay sent an unexpected response.') : { ok: true, value: value as T };
     } catch (error) {

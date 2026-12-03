@@ -238,6 +238,8 @@ enum RelayShareClient {
         "protocol_error": "The relay sent an unexpected response.",
         "timeout": "The relay took too long to answer.",
         "unreachable": "The relay could not be reached.",
+        "no_public_url": "Set a public HTTPS address in the Statocyst plugin settings.",
+        "plugin_missing": "Install or update the Statocyst plugin on this server.",
     ]
 
     static func failure(_ code: String, _ message: String? = nil) -> [String: Any] {
@@ -249,8 +251,9 @@ enum RelayShareClient {
         return re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
 
-    /// Blocking: call off the main thread. [op] is "create", "list" or "delete".
-    static func execute(op: String, serverId: String?, itemId item: String? = nil, expiresInHours: Int? = nil, shareId id: String? = nil) -> [String: Any] {
+    /// Blocking: call off the main thread. [op] is "create", "list", "delete" or (direct only) "info".
+    /// [direct] talks to Jellyfin's own public HTTPS address with ordinary TLS and needs no relay pairing.
+    static func execute(op: String, serverId: String?, itemId item: String? = nil, expiresInHours: Int? = nil, shareId id: String? = nil, direct: Bool = false) -> [String: Any] {
         var body: Data?
         var suffix = ""
         switch op {
@@ -260,14 +263,26 @@ enum RelayShareClient {
         case "delete":
             guard matches(shareId, id), let enc = id!.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return failure("bad_request") }
             suffix = "/" + enc
+        case "info":
+            guard direct else { return failure("bad_request") }
+            suffix = "/Info"
         default: break
         }
-        guard let cfg = RelayService.shared.current() else { return failure("not_paired") }
-        guard let session = JellyfinSessions.get(serverId) else { return failure("missing_token") }
-        guard let serverUrl = URL(string: session.url), RelayRouting.matches(relayHost: cfg.identity.relayHost, url: session.url),
-              let host = serverUrl.host else { return failure("not_relay_server") }
-        let base = "https://" + host + (serverUrl.port.map { ":\($0)" } ?? "")
-        guard let url = URL(string: base + RelayShares.path + suffix) else { return failure("bad_request") }
+        let base: String
+        let path: String
+        let session: JellyfinSession
+        if direct {
+            guard let s = JellyfinSessions.get(serverId) else { return failure("missing_token") }
+            guard let b = RelayShares.directBase(serverUrl: s.url) else { return failure("not_relay_server") }
+            session = s; base = b; path = RelayShares.directPath
+        } else {
+            guard let cfg = RelayService.shared.current() else { return failure("not_paired") }
+            guard let s = JellyfinSessions.get(serverId) else { return failure("missing_token") }
+            guard let serverUrl = URL(string: s.url), RelayRouting.matches(relayHost: cfg.identity.relayHost, url: s.url),
+                  let host = serverUrl.host else { return failure("not_relay_server") }
+            session = s; base = "https://" + host + (serverUrl.port.map { ":\($0)" } ?? ""); path = RelayShares.path
+        }
+        guard let url = URL(string: base + path + suffix) else { return failure("bad_request") }
 
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = op == "create" ? "POST" : op == "delete" ? "DELETE" : "GET"
@@ -277,18 +292,18 @@ enum RelayShareClient {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        req = RelayHTTP.prepare(req)
+        if !direct { req = RelayHTTP.prepare(req) }
 
         let sem = DispatchSemaphore(value: 0)
         var status = 0, data = Data(), err: Error?
         _ = RelayChallenge.takeFailure()
-        RelayHTTP.session.dataTask(with: req) { d, r, e in
+        (direct ? URLSession.shared : RelayHTTP.session).dataTask(with: req) { d, r, e in
             err = e; status = (r as? HTTPURLResponse)?.statusCode ?? 0; data = d ?? Data(); sem.signal()
         }.resume()
         sem.wait()
         if let e = err { return transportError(e) }
         if data.count > maxBody { return failure("protocol_error") }
-        return interpret(op: op, status: status, body: data)
+        return interpret(op: op, status: status, body: data, direct: direct)
     }
 
     static func transportError(_ e: Error) -> [String: Any] {
@@ -302,8 +317,8 @@ enum RelayShareClient {
         return failure("unreachable")
     }
 
-    static func interpret(op: String, status: Int, body: Data) -> [String: Any] {
-        func err() -> [String: Any] { let e = RelayShares.errorFor(status: status, body: body); return failure(e.code, e.message) }
+    static func interpret(op: String, status: Int, body: Data, direct: Bool = false) -> [String: Any] {
+        func err() -> [String: Any] { let e = RelayShares.errorFor(status: status, body: body, direct: direct); return failure(e.code, e.message) }
         switch op {
         case "create":
             guard status == 201 else { return err() }
@@ -312,6 +327,10 @@ enum RelayShareClient {
         case "list":
             guard status == 200 else { return err() }
             guard let v = RelayShares.normalizeList(body) else { return failure("protocol_error") }
+            return ["ok": true, "value": v]
+        case "info":
+            guard status == 200 else { return err() }
+            guard let v = RelayShares.normalizeInfo(body) else { return failure("protocol_error") }
             return ["ok": true, "value": v]
         default:
             guard status == 204 else { return err() }

@@ -21,7 +21,9 @@ import {
   type JellyfinServerView,
   type RelayResult,
   type RelayStatus,
+  type DirectShareInfo,
   type ShareLink,
+  type ShareMode,
   type ShareSummary,
   type JellyfinSyncSummary,
   type LibraryStats,
@@ -170,12 +172,14 @@ const bridge: StatocystBridge = {
       ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
     status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
     unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
-    createShare: (serverId: string, itemId: string, expiresInHours?: number) =>
-      ipcRenderer.invoke(CHANNELS.relayShareCreate, { serverId, itemId, expiresInHours }) as Promise<RelayResult<ShareLink>>,
-    listShares: (serverId: string) =>
-      ipcRenderer.invoke(CHANNELS.relayShareList, { serverId }) as Promise<RelayResult<ShareSummary[]>>,
-    deleteShare: (serverId: string, id: string) =>
-      ipcRenderer.invoke(CHANNELS.relayShareDelete, { serverId, id }) as Promise<RelayResult<null>>,
+    createShare: (serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareCreate, { serverId, itemId, expiresInHours, mode }) as Promise<RelayResult<ShareLink>>,
+    listShares: (serverId: string, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareList, { serverId, mode }) as Promise<RelayResult<ShareSummary[]>>,
+    deleteShare: (serverId: string, id: string, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareDelete, { serverId, id, mode }) as Promise<RelayResult<null>>,
+    directShareInfo: (serverId: string) =>
+      ipcRenderer.invoke(CHANNELS.relayShareDirectInfo, { serverId }) as Promise<RelayResult<DirectShareInfo>>,
   },
   podcast: {
     listFeeds: () =>

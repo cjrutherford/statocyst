@@ -414,12 +414,16 @@ export function registerIpc(context: IpcContext): void {
   handle(CHANNELS.relayUnpair, () => context.relay.unpair());
   handle(CHANNELS.relayShareCreate, (args: unknown) => {
     const input = (args ?? {}) as Record<string, unknown>;
-    return context.shares.createShare(input["serverId"], input["itemId"], input["expiresInHours"]);
+    return context.shares.createShare(input["serverId"], input["itemId"], input["expiresInHours"], input["mode"]);
   });
-  handle(CHANNELS.relayShareList, (args: unknown) => context.shares.listShares(((args ?? {}) as Record<string, unknown>)["serverId"]));
+  handle(CHANNELS.relayShareList, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.listShares(input["serverId"], input["mode"]);
+  });
+  handle(CHANNELS.relayShareDirectInfo, (args: unknown) => context.shares.directShareInfo(((args ?? {}) as Record<string, unknown>)["serverId"]));
   handle(CHANNELS.relayShareDelete, (args: unknown) => {
     const input = (args ?? {}) as Record<string, unknown>;
-    return context.shares.deleteShare(input["serverId"], input["id"]);
+    return context.shares.deleteShare(input["serverId"], input["id"], input["mode"]);
   });
 
   handle(CHANNELS.jellyfinEncryptionAvailable, () => context.jellyfin.encryptionAvailable());

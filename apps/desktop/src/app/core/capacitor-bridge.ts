@@ -29,6 +29,7 @@ import type {
   RelayStatus,
   ShareLink,
   ShareSummary,
+  DirectShareInfo,
   QueueSnapshot,
   Result,
   Settings,
@@ -1754,12 +1755,15 @@ export class CapacitorBridge {
     status: async (): Promise<RelayStatus> => (await this.relayPlugin().status()) as RelayStatus,
     unpair: async (): Promise<RelayStatus> => (await this.relayPlugin().unpair()) as RelayStatus,
     // Share calls resolve { ok, value | error } natively; only a plugin that predates them rejects.
-    createShare: async (serverId, itemId, expiresInHours): Promise<RelayResult<ShareLink>> =>
-      this.relayShareCall(() => this.relayPlugin().createShare({ serverId, itemId, expiresInHours })),
-    listShares: async (serverId): Promise<RelayResult<ShareSummary[]>> =>
-      this.relayShareCall(() => this.relayPlugin().listShares({ serverId })),
-    deleteShare: async (serverId, id): Promise<RelayResult<null>> =>
-      this.relayShareCall(() => this.relayPlugin().deleteShare({ serverId, id })),
+    // `mode` is sent only for direct shares so an older native build behaves exactly as before.
+    createShare: async (serverId, itemId, expiresInHours, mode): Promise<RelayResult<ShareLink>> =>
+      this.relayShareCall(() => this.relayPlugin().createShare({ serverId, itemId, expiresInHours, ...(mode === 'direct' ? { mode } : {}) })),
+    listShares: async (serverId, mode): Promise<RelayResult<ShareSummary[]>> =>
+      this.relayShareCall(() => this.relayPlugin().listShares({ serverId, ...(mode === 'direct' ? { mode } : {}) })),
+    deleteShare: async (serverId, id, mode): Promise<RelayResult<null>> =>
+      this.relayShareCall(() => this.relayPlugin().deleteShare({ serverId, id, ...(mode === 'direct' ? { mode } : {}) })),
+    directShareInfo: async (serverId): Promise<RelayResult<DirectShareInfo>> =>
+      this.relayShareCall(() => this.relayPlugin().directShareInfo({ serverId })),
   };
 
   private async relayShareCall<T>(call: () => Promise<unknown>): Promise<RelayResult<T>> {
@@ -1775,8 +1779,12 @@ export class CapacitorBridge {
     const plugin = this.relayPlugin();
     if (typeof plugin?.pair !== 'function') return undefined;
     // An older native build lacks the share methods; hide them rather than reject.
-    if (typeof plugin.createShare === 'function') return this.relayBridge;
-    const { createShare: _c, listShares: _l, deleteShare: _d, ...base } = this.relayBridge;
+    if (typeof plugin.createShare === 'function') {
+      if (typeof plugin.directShareInfo === 'function') return this.relayBridge;
+      const { directShareInfo: _i, ...noDirect } = this.relayBridge;
+      return noDirect;
+    }
+    const { createShare: _c, listShares: _l, deleteShare: _d, directShareInfo: _i, ...base } = this.relayBridge;
     return base;
   }
 

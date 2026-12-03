@@ -18,6 +18,7 @@ public class StatocystRelayPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "createShare", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listShares", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deleteShare", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "directShareInfo", returnType: CAPPluginReturnPromise),
     ]
 
     private let io = DispatchQueue(label: "statocyst.relay.plugin")
@@ -57,18 +58,24 @@ public class StatocystRelayPlugin: CAPPlugin, CAPBridgedPlugin {
         // An absent or null expiry means the plugin default; a non-integer value is passed as an invalid 0 so it is refused.
         var hours: Int?
         if let raw = call.options["expiresInHours"], !(raw is NSNull) { hours = call.getInt("expiresInHours") ?? 0 }
-        let serverId = call.getString("serverId"), itemId = call.getString("itemId")
-        share(call) { RelayShareClient.execute(op: "create", serverId: serverId, itemId: itemId, expiresInHours: hours) }
+        let serverId = call.getString("serverId"), itemId = call.getString("itemId"), direct = call.getString("mode") == "direct"
+        share(call) { RelayShareClient.execute(op: "create", serverId: serverId, itemId: itemId, expiresInHours: hours, direct: direct) }
     }
 
     @objc func listShares(_ call: CAPPluginCall) {
+        let serverId = call.getString("serverId"), direct = call.getString("mode") == "direct"
+        share(call) { RelayShareClient.execute(op: "list", serverId: serverId, direct: direct) }
+    }
+
+    /// `directShareInfo({serverId})`: whether Jellyfin's own address can host share links. Needs no relay pairing.
+    @objc func directShareInfo(_ call: CAPPluginCall) {
         let serverId = call.getString("serverId")
-        share(call) { RelayShareClient.execute(op: "list", serverId: serverId) }
+        share(call) { RelayShareClient.execute(op: "info", serverId: serverId, direct: true) }
     }
 
     @objc func deleteShare(_ call: CAPPluginCall) {
-        let serverId = call.getString("serverId"), id = call.getString("id")
-        share(call) { RelayShareClient.execute(op: "delete", serverId: serverId, shareId: id) }
+        let serverId = call.getString("serverId"), id = call.getString("id"), direct = call.getString("mode") == "direct"
+        share(call) { RelayShareClient.execute(op: "delete", serverId: serverId, shareId: id, direct: direct) }
     }
 
     private func share(_ call: CAPPluginCall, _ block: @escaping () -> [String: Any]) {

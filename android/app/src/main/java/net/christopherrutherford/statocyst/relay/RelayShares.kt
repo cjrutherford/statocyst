@@ -35,8 +35,35 @@ object RelayShares {
         "protocol_error" to "The relay sent an unexpected response.",
         "timeout" to "The relay took too long to answer.",
         "unreachable" to "The relay could not be reached.",
+        "no_public_url" to "Set a public HTTPS address in the Statocyst plugin settings.",
+        "plugin_missing" to "Install or update the Statocyst plugin on this server.",
     )
-    private val PLUGIN_CODES = setOf("missing_token", "forbidden", "sharing_disabled", "bad_request", "rate_limited", "jellyfin_unavailable")
+    private val PLUGIN_CODES = setOf("missing_token", "forbidden", "sharing_disabled", "bad_request", "rate_limited", "jellyfin_unavailable", "no_public_url")
+    private val LABEL = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    private val PRIVATE_SUFFIXES = listOf(".localhost", ".local", ".lan", ".home.arpa", ".internal", ".localdomain")
+
+    /** Same lexical rules as the plugin's PublicHost.IsPublicDnsName and the contracts isPublicShareHost. No DNS lookup. */
+    fun isPublicHost(raw: String?): Boolean {
+        val host = raw?.trim()?.trimEnd('.')?.lowercase() ?: return false
+        if (host.isEmpty() || host.length > 253 || host == "localhost" || host.startsWith("[") || host.contains(":")) return false
+        val labels = host.split(".")
+        if (labels.size < 2 || !labels.all { LABEL.matches(it) }) return false
+        if (labels.last().all { it in '0'..'9' }) return false
+        return PRIVATE_SUFFIXES.none { host.endsWith(it) }
+    }
+
+    /** `https://host[:port][/basepath]` of [serverUrl] when it is https on a public DNS name, else null. */
+    fun directBase(serverUrl: String?): String? {
+        if (serverUrl == null) return null
+        return try {
+            val u = URI(serverUrl)
+            if (u.scheme.equals("https", true) && isPublicHost(u.host)) {
+                "https://" + u.host.lowercase() + (if (u.port == -1) "" else ":" + u.port) + (u.rawPath ?: "").trimEnd('/')
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun failure(code: String, message: String? = null): JSONObject =
         JSONObject().put("ok", false).put("error", JSONObject().put("code", code).put("message", message ?: MESSAGES[code] ?: "The share request failed."))
@@ -65,11 +92,13 @@ object RelayShares {
     fun validShareId(id: String?): Boolean = id != null && SHARE_ID.matches(id)
 
     /** Maps a non-success plugin response to a result. Never echoes the response body. */
-    fun httpError(status: Int, body: String?): JSONObject {
+    fun httpError(status: Int, body: String?, direct: Boolean = false): JSONObject {
         val code = try { JSONObject(body ?: "").optString("error", "") } catch (_: Exception) { "" }
         return failure(
             when {
                 code in PLUGIN_CODES -> code
+                // A bare 404 on the direct API means the plugin is missing or too old.
+                direct && status == 404 && code.isEmpty() -> "plugin_missing"
                 status == 401 -> "missing_token"
                 status == 403 -> "forbidden"
                 status == 404 -> "not_found"
@@ -133,11 +162,25 @@ object RelayShares {
         }
     }
 
-    /** Interprets a finished plugin response for [op] (`create`, `list` or `delete`). Pure. */
-    fun interpret(op: String, status: Int, body: String?): JSONObject = when (op) {
-        "create" -> if (status == 201) parseCreate(body) else httpError(status, body)
-        "list" -> if (status == 200) parseList(body) else httpError(status, body)
-        else -> if (status == 204) success(null) else httpError(status, body)
+    /** Strictly parses a direct Info response `{enabled, baseUrl, reason}`. */
+    fun parseInfo(body: String?): JSONObject {
+        try {
+            val o = JSONObject(body ?: return failure("protocol_error"))
+            val enabled = o.opt("enabled") as? Boolean ?: return failure("protocol_error")
+            val baseUrl = o.opt("baseUrl").let { if (it is String) it else JSONObject.NULL }
+            val reason = o.opt("reason").let { if (it is String) it else JSONObject.NULL }
+            return success(JSONObject().put("enabled", enabled).put("baseUrl", baseUrl).put("reason", reason))
+        } catch (_: Exception) {
+            return failure("protocol_error")
+        }
+    }
+
+    /** Interprets a finished plugin response for [op] (`create`, `list`, `delete` or `info`). Pure. */
+    fun interpret(op: String, status: Int, body: String?, direct: Boolean = false): JSONObject = when (op) {
+        "create" -> if (status == 201) parseCreate(body) else httpError(status, body, direct)
+        "list" -> if (status == 200) parseList(body) else httpError(status, body, direct)
+        "info" -> if (status == 200) parseInfo(body) else httpError(status, body, direct)
+        else -> if (status == 204) success(null) else httpError(status, body, direct)
     }
 
     /** Maps a transport exception to a result: a pinned-connection failure keeps its code, everything else is unreachable. */
@@ -155,6 +198,7 @@ object RelayShares {
         itemId: String? = null,
         expiresInHours: Int? = null,
         shareId: String? = null,
+        direct: Boolean = false,
     ): JSONObject {
         var body: String? = null
         var suffix = ""
@@ -164,12 +208,22 @@ object RelayShares {
                 if (!validShareId(shareId)) return failure("bad_request")
                 suffix = "/" + URLEncoder.encode(shareId, "UTF-8")
             }
+            "info" -> suffix = "/Info"
         }
-        val host = RelayService.config()?.host ?: return failure("not_paired")
-        val session = JellyfinSessions.get(context, serverId) ?: return failure("missing_token")
-        val base = relayBase(host, session.url) ?: return failure("not_relay_server")
+        val session: net.christopherrutherford.statocyst.jellyfin.JellyfinSession
+        val url: String
+        if (direct) {
+            session = JellyfinSessions.get(context, serverId) ?: return failure("missing_token")
+            url = (directBase(session.url) ?: return failure("not_relay_server")) + "/StatocystRelay/DirectShares$suffix"
+        } else {
+            if (op == "info") return failure("bad_request")
+            val host = RelayService.config()?.host ?: return failure("not_paired")
+            session = JellyfinSessions.get(context, serverId) ?: return failure("missing_token")
+            url = (relayBase(host, session.url) ?: return failure("not_relay_server")) + "/StatocystRelay/Shares$suffix"
+        }
         return try {
-            val conn = RelayRouting.open("$base/StatocystRelay/Shares$suffix")
+            // Direct shares use the platform's ordinary TLS to Jellyfin's own public address; relay shares are pinned mTLS.
+            val conn = if (direct) java.net.URL(url).openConnection() as HttpURLConnection else RelayRouting.open(url)
             try {
                 conn.requestMethod = when (op) { "create" -> "POST"; "delete" -> "DELETE"; else -> "GET" }
                 conn.connectTimeout = TIMEOUT_MS
@@ -184,7 +238,7 @@ object RelayShares {
                 }
                 val status = conn.responseCode
                 val stream = if (status >= 400) conn.errorStream else conn.inputStream
-                interpret(op, status, stream?.use { readCapped(it) })
+                interpret(op, status, stream?.use { readCapped(it) }, direct)
             } finally {
                 conn.disconnect()
             }

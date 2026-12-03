@@ -50,4 +50,24 @@ final class SharesAndIdentityTests: XCTestCase {
         XCTAssertEqual(st["paired"] as? Bool, false); XCTAssertTrue(st["relayHost"] is NSNull)
         XCTAssertEqual(RelayIdentity.statusDictionary(id)["relayHost"] as? String, "a.b")
     }
+
+    func testDirectBaseOnlyForPublicHttps() {
+        XCTAssertEqual(RelayShares.directBase(serverUrl: "https://Jelly.Example.com/"), "https://jelly.example.com")
+        XCTAssertEqual(RelayShares.directBase(serverUrl: "https://jelly.example.com:8920/jf/"), "https://jelly.example.com:8920/jf")
+        for bad in ["http://jelly.example.com", "https://192.168.1.5", "https://nas.local", "https://jellyfin", "https://localhost:8096", "https://1.2.3.4.5"] {
+            XCTAssertNil(RelayShares.directBase(serverUrl: bad), bad)
+        }
+        XCTAssertNil(RelayShares.directBase(serverUrl: nil))
+    }
+
+    func testDirectErrorsAndInfo() {
+        XCTAssertEqual(RelayShares.errorFor(status: 409, body: Data(#"{"error":"no_public_url","message":"m"}"#.utf8), direct: true).code, "no_public_url")
+        XCTAssertEqual(RelayShares.errorFor(status: 404, body: Data(), direct: true).code, "plugin_missing")
+        XCTAssertEqual(RelayShares.errorFor(status: 404, body: Data(#"{"error":"not_found"}"#.utf8), direct: true).code, "not_found")
+        XCTAssertEqual(RelayShares.errorFor(status: 404, body: Data(), direct: false).code, "not_found")
+        let info = RelayShares.normalizeInfo(Data(#"{"enabled":true,"baseUrl":"https://j.example.com","reason":null}"#.utf8))
+        XCTAssertEqual(info?["enabled"] as? Bool, true)
+        XCTAssertEqual(info?["baseUrl"] as? String, "https://j.example.com")
+        XCTAssertNil(RelayShares.normalizeInfo(Data(#"{"enabled":"yes"}"#.utf8)))
+    }
 }

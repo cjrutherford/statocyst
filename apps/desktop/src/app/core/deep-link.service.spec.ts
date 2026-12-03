@@ -48,6 +48,13 @@ describe('parseDeepLink', () => {
 });
 
 describe('resolveDeepLink', () => {
+  it('routes the direct host form (the Jellyfin host, no relay) to the matching configured server', () => {
+    const jelly = 'jelly.example.com';
+    const l = link(`statocyst://track/${ID}?host=${jelly}`);
+    const servers = [server(), server({ id: 'srv2', url: `https://${jelly}:8920/jf`, jellyfinId: 'jf2' })];
+    expect(resolveDeepLink(l, servers, [track({ id: 'other' }), track({ id: 'direct', jellyfinServerId: 'srv2' })])).toEqual({ kind: 'play', trackId: 'direct' });
+    expect(resolveDeepLink(l, [server()], [track()])).toEqual({ kind: 'unknown-server' });
+  });
   const l = link(`statocyst://track/${ID}?host=${HOST}`);
   it('plays a track of the matching server', () => {
     expect(resolveDeepLink(l, [server()], [track()])).toEqual({ kind: 'play', trackId: 't1' });

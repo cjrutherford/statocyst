@@ -62,3 +62,21 @@ export function validateTrackDeepLink(value: unknown): TrackDeepLink | null {
 export function findDeepLinkArg(argv: readonly string[]): string | null {
   return argv.find((a) => typeof a === 'string' && a.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}://`)) ?? null;
 }
+
+const PRIVATE_SUFFIXES = ['.localhost', '.local', '.lan', '.home.arpa', '.internal', '.localdomain'];
+
+/**
+ * Whether a bare hostname (no port) could be a public DNS name. Purely lexical and the same rules as the Jellyfin plugin's
+ * PublicHost.IsPublicDnsName: no IP literals, no localhost, no single labels, no private suffixes. No DNS lookup is made.
+ */
+export function isPublicShareHost(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const host = raw.trim().replace(/\.$/, '').toLowerCase();
+  if (host.length === 0 || host.startsWith('[') || host.includes(':')) return false;
+  if (host === 'localhost' || host.length > 253) return false;
+  const labels = host.split('.');
+  if (labels.length < 2) return false;
+  if (!labels.every((l) => LABEL.test(l))) return false;
+  if (/^\d+$/.test(labels[labels.length - 1])) return false; // IPv4 literals and numeric TLDs
+  return !PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}

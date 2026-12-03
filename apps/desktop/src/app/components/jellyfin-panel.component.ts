@@ -169,36 +169,6 @@ import { ToastStore } from '../core/toast.store';
                 <sc-icon name="close" /> Unpair
               </button>
             </div>
-            @if (shares.relayServer()) {
-              <div class="relay__shares" aria-labelledby="shares-title">
-                <div class="server__head">
-                  <span id="shares-title" class="server__name">Shared links</span>
-                  <button type="button" class="btn" [disabled]="shares.loading()" (click)="shares.refresh()">
-                    <sc-icon name="refresh" /> Refresh
-                  </button>
-                </div>
-                @if (shares.shares().length === 0) {
-                  <p class="panel__hint">
-                    No links yet. Choose Share link on a track from this server. A link works once, for one listener.
-                  </p>
-                } @else {
-                  <ul class="relay__share-list">
-                    @for (share of shares.shares(); track share.id) {
-                      <li>
-                        <span class="relay__share-main">
-                          <strong>{{ share.title || 'Untitled' }}</strong>
-                          <span class="panel__hint">{{ share.artist }}</span>
-                        </span>
-                        <span class="relay__share-status" [attr.data-status]="share.status">{{ shareStatus(share.status) }}</span>
-                        <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id)">
-                          <sc-icon name="close" /> Revoke
-                        </button>
-                      </li>
-                    }
-                  </ul>
-                }
-              </div>
-            }
             <p class="panel__hint">
               Unpairing removes this device's key from Statocyst. Ask the server admin to revoke the device in the
               Jellyfin plugin as well.
@@ -267,6 +237,37 @@ import { ToastStore } from '../core/toast.store';
           }
         }
       </section>
+    }
+
+    @if (shares.sharingActive()) {
+      <div class="relay__shares" aria-labelledby="shares-title">
+        <div class="server__head">
+          <span id="shares-title" class="server__name">Shared links</span>
+          <button type="button" class="btn" [disabled]="shares.loading()" (click)="shares.refresh()">
+            <sc-icon name="refresh" /> Refresh
+          </button>
+        </div>
+        @if (shares.shares().length === 0) {
+          <p class="panel__hint">
+            No links yet. Choose Share link on a track from a server that can share. A link works once, for one listener.
+          </p>
+        } @else {
+          <ul class="relay__share-list">
+            @for (share of shares.shares(); track share.mode + share.id) {
+              <li>
+                <span class="relay__share-main">
+                  <strong>{{ share.title || 'Untitled' }}</strong>
+                  <span class="panel__hint">{{ share.artist }}@if (share.mode === 'direct') { · Direct }</span>
+                </span>
+                <span class="relay__share-status" [attr.data-status]="share.status">{{ shareStatus(share.status) }}</span>
+                <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id, share.mode)">
+                  <sc-icon name="close" /> Revoke
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
     }
 
     @if (jellyfinSyncable() > 1) {

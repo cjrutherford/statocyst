@@ -54,18 +54,27 @@ class StatocystRelayPlugin : Plugin() {
     /** `createShare({serverId, itemId, expiresInHours?})` resolves `{ok, value: {id, url, expiresAt}}`. */
     @PluginMethod
     fun createShare(call: PluginCall) = share(call) {
-        RelayShares.execute(context, "create", call.getString("serverId"), itemId = call.getString("itemId"), expiresInHours = hours(call))
+        RelayShares.execute(context, "create", call.getString("serverId"), itemId = call.getString("itemId"), expiresInHours = hours(call), direct = isDirect(call))
     }
 
     /** `listShares({serverId})` resolves `{ok, value: ShareSummary[]}`. */
     @PluginMethod
-    fun listShares(call: PluginCall) = share(call) { RelayShares.execute(context, "list", call.getString("serverId")) }
+    fun listShares(call: PluginCall) = share(call) {
+        RelayShares.execute(context, "list", call.getString("serverId"), direct = isDirect(call))
+    }
 
     /** `deleteShare({serverId, id})` resolves `{ok, value: null}`. */
     @PluginMethod
     fun deleteShare(call: PluginCall) = share(call) {
-        RelayShares.execute(context, "delete", call.getString("serverId"), shareId = call.getString("id"))
+        RelayShares.execute(context, "delete", call.getString("serverId"), shareId = call.getString("id"), direct = isDirect(call))
     }
+
+    /** `directShareInfo({serverId})` resolves `{ok, value: {enabled, baseUrl, reason}}`: direct sharing needs no relay pairing. */
+    @PluginMethod
+    fun directShareInfo(call: PluginCall) = share(call) { RelayShares.execute(context, "info", call.getString("serverId"), direct = true) }
+
+    /** `mode: "direct"` selects Jellyfin's own public address instead of the relay. */
+    private fun isDirect(call: PluginCall): Boolean = call.getString("mode") == "direct"
 
     /** An absent or null expiry means the plugin default; a non-integer value is passed as an invalid 0 so it is refused. */
     private fun hours(call: PluginCall): Int? {

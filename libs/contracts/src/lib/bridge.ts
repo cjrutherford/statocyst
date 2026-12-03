@@ -424,7 +424,10 @@ export type RelayErrorCode =
   | 'sharing_disabled'
   | 'rate_limited'
   | 'jellyfin_unavailable'
-  | 'not_found';
+  | 'not_found'
+  // Direct sharing (Jellyfin's own public address, no relay).
+  | 'no_public_url'
+  | 'plugin_missing';
 
 export interface RelayError {
   code: RelayErrorCode;
@@ -447,14 +450,28 @@ export interface RelayStatus {
 
 /** A freshly created share link. The plugin returns `url` only once. */
 export interface ShareLink {
+  /** Absent means relay. */
+  mode?: ShareMode;
   id: string;
   url: string;
   expiresAt: string;
 }
 
+/** relay: over the paired relay host. direct: on Jellyfin's own public HTTPS address, no relay. */
+export type ShareMode = 'relay' | 'direct';
+
+/** What `GET /StatocystRelay/DirectShares/Info` reports. */
+export interface DirectShareInfo {
+  enabled: boolean;
+  baseUrl: string | null;
+  reason: string | null;
+}
+
 export type ShareStatus = 'active' | 'played' | 'expired';
 
 export interface ShareSummary {
+  /** Absent means relay. */
+  mode?: ShareMode;
   id: string;
   itemId: string;
   title: string;
@@ -470,9 +487,11 @@ export interface RelayBridge {
   status(): Promise<RelayStatus>;
   unpair(): Promise<RelayStatus>;
   /** Single-use song share links over the paired relay. Absent on hosts without share support. */
-  createShare?(serverId: string, itemId: string, expiresInHours?: number): Promise<RelayResult<ShareLink>>;
-  listShares?(serverId: string): Promise<RelayResult<ShareSummary[]>>;
-  deleteShare?(serverId: string, id: string): Promise<RelayResult<null>>;
+  createShare?(serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode): Promise<RelayResult<ShareLink>>;
+  listShares?(serverId: string, mode?: ShareMode): Promise<RelayResult<ShareSummary[]>>;
+  deleteShare?(serverId: string, id: string, mode?: ShareMode): Promise<RelayResult<null>>;
+  /** Probes a server for direct sharing (no relay needed). Absent on hosts without direct support. */
+  directShareInfo?(serverId: string): Promise<RelayResult<DirectShareInfo>>;
 }
 
 export interface ElectronBridgeError {
