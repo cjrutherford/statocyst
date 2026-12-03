@@ -108,7 +108,11 @@ final class NWRelayChannel: RelayChannel {
         }
         let label = Self.exporterLabel
         let secret = label.withCString { sec_protocol_metadata_create_secret(sec, label.utf8.count, $0, 32) }
-        guard let data = secret, data.count == 32 else {
+        guard let raw = secret else {
+            throw RelayError("internal_error", "The channel binding could not be derived.")
+        }
+        let data = raw as DispatchData
+        guard data.count == 32 else {
             throw RelayError("internal_error", "The channel binding could not be derived.")
         }
         return Bytes(data)

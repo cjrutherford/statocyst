@@ -100,7 +100,7 @@ final class DeviceKey: Enrollee {
     }
 
     /// Adds the device certificate to the Keychain and returns the SecIdentity that pairs it with this key
-    /// (SecIdentityCreateWithCertificate finds the private key, Secure Enclave or not, by the certificate's public key hash).
+    /// (the Keychain pairs the certificate with its private key, Secure Enclave or not, by the public key hash).
     func identity(certificateDer: Data) -> SecIdentity? {
         guard let cert = SecCertificateCreateWithData(nil, certificateDer as CFData) else { return nil }
         let add: [String: Any] = [
@@ -111,9 +111,21 @@ final class DeviceKey: Enrollee {
         ]
         let st = SecItemAdd(add as CFDictionary, nil)
         guard st == errSecSuccess || st == errSecDuplicateItem else { return nil }
-        var id: SecIdentity?
-        guard SecIdentityCreateWithCertificate(nil, cert, &id) == errSecSuccess else { return nil }
-        return id
+        // iOS has no SecIdentityCreateWithCertificate: the Keychain forms the identity once the certificate
+        // and its private key are both stored, so look it up and match it to this exact certificate.
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecReturnRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let found = out as? [SecIdentity] else { return nil }
+        for candidate in found {
+            var candidateCert: SecCertificate?
+            guard SecIdentityCopyCertificate(candidate, &candidateCert) == errSecSuccess, let c = candidateCert else { continue }
+            if (SecCertificateCopyData(c) as Data) == certificateDer { return candidate }
+        }
+        return nil
     }
 }
 
