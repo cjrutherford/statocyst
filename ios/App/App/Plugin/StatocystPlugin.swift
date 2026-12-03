@@ -554,7 +554,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
                 return
             }
             let attached = self.playback.presentVideoSurface(from: presenter)
-            let errorValue: Any = attached ? NSNull() : "VIDEO_UNAVAILABLE"
+            let errorValue: Any = attached ? NSNull() as Any : "VIDEO_UNAVAILABLE" as Any
             call.resolve([
                 "attached": attached,
                 "presentation": self.playback.requestedPresentation(),
