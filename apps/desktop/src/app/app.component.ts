@@ -15,6 +15,7 @@ import { PlayerBarComponent } from './components/player-bar.component';
 import { TransitionFoamComponent } from './components/transition-foam.component';
 import { UnderwaterBackdropComponent } from './components/underwater-backdrop.component';
 import { AudioEngineService } from './core/audio-engine.service';
+import { DeepLinkService } from './core/deep-link.service';
 import { cancelPendingForRepeatedDestination, isCurrentNavigation } from './core/back-navigation';
 import { bridge, bridgeAvailable, isNativePlatform } from './core/bridge';
 import { CarSnapshotStore } from './core/car-snapshot.store';
@@ -697,6 +698,7 @@ export class AppComponent {
   protected readonly playback = inject(PlaybackStore);
   protected readonly settingsStore = inject(SettingsStore);
   protected readonly toasts = inject(ToastStore);
+  private readonly deepLinks = inject(DeepLinkService);
   private readonly dialogs = inject(DialogService);
   protected readonly navigation = inject(NavigationStore);
   protected readonly podcastStore = inject(PodcastsStore);
@@ -868,6 +870,7 @@ export class AppComponent {
     if (!bridgeAvailable()) return;
     performance.mark('statocyst:boot-start');
     this.audio.start();
+    this.deepLinks.start();
     // Downloads only decorate rows with an offline badge; do not hold first
     // paint for them. Settings, playback and the library are the critical path.
     void this.downloads.init();

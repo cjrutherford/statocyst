@@ -4,3 +4,4 @@ export * from './lib/podcast';
 export * from './lib/bridge';
 export * from './lib/channels';
 export * from './lib/validate';
+export * from './lib/deep-link';

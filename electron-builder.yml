@@ -14,6 +14,10 @@ asarUnpack:
   - node_modules/@libsql/**/*
   - node_modules/libsql/**/*
 npmRebuild: false
+protocols:
+  - name: Statocyst track link
+    schemes:
+      - statocyst
 electronVersion: 45.0.0
 artifactName: statocyst-${version}-${os}-${arch}.${ext}
 linux:

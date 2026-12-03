@@ -4,6 +4,10 @@ export const CHANNELS = {
   appOpenDataFolder: 'app:open-data-folder',
   appOpenExternal: 'app:open-external',
   appQuit: 'app:quit',
+  /** Main to renderer: a validated `statocyst://` deep link (TrackDeepLink). */
+  appDeepLink: 'app:deep-link',
+  /** Renderer to main: the deep-link listener is attached; flush any link that arrived during startup. */
+  appDeepLinkReady: 'app:deep-link-ready',
 
   libraryPickFiles: 'library:pick-files',
   libraryPickFolder: 'library:pick-folder',

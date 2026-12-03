@@ -36,6 +36,7 @@ import {
   type Settings,
   type StatocystBridge,
   type Track,
+  type TrackDeepLink,
   type PodcastChangeEvent,
   type PodcastChapter,
   type PodcastDirectoryStatus,
@@ -72,6 +73,11 @@ const bridge: StatocystBridge = {
       ipcRenderer.invoke(CHANNELS.appOpenExternal, url) as Promise<Result<{ opened: boolean }>>,
     quit: () => {
       void ipcRenderer.invoke(CHANNELS.appQuit);
+    },
+    onDeepLink: (listener: (link: TrackDeepLink) => void) => {
+      const unsubscribe = subscribe<TrackDeepLink>(CHANNELS.appDeepLink, listener);
+      void ipcRenderer.invoke(CHANNELS.appDeepLinkReady);
+      return unsubscribe;
     },
   },
   library: {

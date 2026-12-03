@@ -1,3 +1,4 @@
+import type { TrackDeepLink } from './deep-link';
 import type {
   CommandError,
   MediaForm,
@@ -221,6 +222,8 @@ export interface AppBridge {
   /** Open an allow-listed HTTP(S) link in the user's external browser. */
   openExternal(url: string): Promise<Result<{ opened: boolean }>>;
   quit(): void;
+  /** Validated `statocyst://` links opened while the app runs (desktop shell). Mobile delivers them through Capacitor `appUrlOpen`. */
+  onDeepLink?(listener: (link: TrackDeepLink) => void): () => void;
 }
 
 export interface DownloadView {

@@ -37,6 +37,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- statocyst://track/<itemId>?host=<relayHost>; validated in the web layer (libs/contracts deep-link.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="statocyst" android:host="track" />
+            </intent-filter>
+
         </activity>
 
         <!-- Custom Android Automotive OS surface. MainActivity launches this only

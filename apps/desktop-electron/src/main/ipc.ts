@@ -51,6 +51,8 @@ export interface IpcContext {
   logger: Logger;
   version: string;
   packaged: boolean;
+  /** The renderer attached its deep-link listener; deliver any link that arrived during startup. */
+  onDeepLinkReady: () => void;
 }
 
 function emptySummary(cancelled: boolean): ImportSummary {
@@ -249,6 +251,10 @@ export function registerIpc(context: IpcContext): void {
       }
     },
   );
+
+  handle(CHANNELS.appDeepLinkReady, () => {
+    context.onDeepLinkReady();
+  });
 
   handle(CHANNELS.appQuit, () => {
     app.quit();

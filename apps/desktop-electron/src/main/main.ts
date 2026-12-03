@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { StatocystDatabase } from '@statocyst/persistence';
 import type { StoredTrack } from '@statocyst/persistence';
 import { decideQuality } from '@statocyst/playback-core';
-import { CHANNELS } from '@statocyst/contracts';
+import { CHANNELS, DEEP_LINK_SCHEME, findDeepLinkArg } from '@statocyst/contracts';
 import { checkHttpUrl } from '@statocyst/podcast-core';
+import { DeepLinkInbox } from './deep-link';
 import { isAppNavigation } from './navigation';
 import { registerIpc, type IpcContext } from './ipc';
 import { JellyfinService } from './jellyfin-service';
@@ -67,6 +68,25 @@ function getWindow(): BrowserWindow | null {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
 }
 
+/** Validated statocyst:// links wait here until the renderer has attached its listener. */
+const deepLinks = new DeepLinkInbox(
+  (link) => {
+    const window = getWindow();
+    if (!window) return false;
+    window.webContents.send(CHANNELS.appDeepLink, link);
+    return true;
+  },
+  (event, meta) => logger.warn(event, meta),
+);
+
+function focusWindow(): void {
+  const window = getWindow();
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
 async function getOrCreateDeviceId(db: StatocystDatabase): Promise<string> {
   const existing = await db.getAppState('device_id');
   if (existing) return existing;
@@ -122,6 +142,7 @@ function createWindow(): BrowserWindow {
 
   window.on('closed', () => {
     mainWindow = null;
+    deepLinks.markNotReady();
   });
 
   if (rendererUrl) {
@@ -271,6 +292,7 @@ async function startServices(): Promise<IpcContext> {
 
   const context: IpcContext = {
     getWindow,
+    onDeepLinkReady: () => deepLinks.markReady(),
     database: db,
     databasePath,
     logPath,
@@ -416,13 +438,20 @@ const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    const window = getWindow();
-    if (window) {
-      if (window.isMinimized()) window.restore();
-      window.focus();
-    }
+  // Windows and Linux hand a statocyst:// link to the running instance through argv.
+  app.on('second-instance', (_event, argv) => {
+    deepLinks.accept(findDeepLinkArg(argv));
+    focusWindow();
   });
+  // macOS delivers it as an open-url event, possibly before the app is ready.
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    deepLinks.accept(url);
+    focusWindow();
+  });
+  // A packaged build registers as the statocyst:// handler; a dev run would register the bare electron binary.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  deepLinks.accept(findDeepLinkArg(process.argv));
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
