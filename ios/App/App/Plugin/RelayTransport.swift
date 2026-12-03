@@ -99,7 +99,7 @@ final class RelayService {
     }
 }
 
-/// URLSession challenge handling for the paired relay host only: pin the server's leaf SPKI (no CA trust), present the device
+/// URLSession challenge handling for the paired relay host only: verify the chain and hostname against the system roots AND pin the leaf SPKI, present the device
 /// identity for mTLS. Any other host gets default handling, so ordinary traffic is untouched.
 enum RelayChallenge {
     private static let lock = NSLock()
@@ -136,6 +136,11 @@ enum RelayChallenge {
                 leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
             } else {
                 leaf = SecTrustGetCertificateAtIndex(trust, 0)
+            }
+            guard RelayTrust.evaluate(trust, relayHost: cfg.identity.relayHost, dev: cfg.dev) else {
+                record(RelayError("tls_failed", "The relay's certificate could not be verified."))
+                completion(.cancelAuthenticationChallenge, nil)
+                return
             }
             if let cert = leaf, leafMatchesPin(certificateDer: Bytes(SecCertificateCopyData(cert) as Data), pin: cfg.pin) {
                 completion(.useCredential, URLCredential(trust: trust))

@@ -10,6 +10,7 @@
 		B20000032FE994000072D4E8 /* RelayKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000022FE994000072D4E8 /* RelayKeychain.swift */; };
 		B20000052FE994000072D4E8 /* RelayPairingNW.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000042FE994000072D4E8 /* RelayPairingNW.swift */; };
 		B20000072FE994000072D4E8 /* RelayTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000062FE994000072D4E8 /* RelayTransport.swift */; };
+		B20000F12FE994000072D4E8 /* RelayTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000F02FE994000072D4E8 /* RelayTrust.swift */; };
 		B20000092FE994000072D4E8 /* StatocystRelayPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */; };
 		B20000112FE994000072D4E8 /* RelayMediaProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000102FE994000072D4E8 /* RelayMediaProxy.swift */; };
 		B20000132FE994000072D4E8 /* Pake.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000122FE994000072D4E8 /* Pake.swift */; };
@@ -48,6 +49,7 @@
 		B20000022FE994000072D4E8 /* RelayKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayKeychain.swift; sourceTree = "<group>"; };
 		B20000042FE994000072D4E8 /* RelayPairingNW.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPairingNW.swift; sourceTree = "<group>"; };
 		B20000062FE994000072D4E8 /* RelayTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayTransport.swift; sourceTree = "<group>"; };
+		B20000F02FE994000072D4E8 /* RelayTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayTrust.swift; sourceTree = "<group>"; };
 		B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatocystRelayPlugin.swift; sourceTree = "<group>"; };
 		B20000102FE994000072D4E8 /* RelayMediaProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayMediaProxy.swift; sourceTree = "<group>"; };
 		B20000122FE994000072D4E8 /* Pake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pake.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 				B20000022FE994000072D4E8 /* RelayKeychain.swift */,
 				B20000042FE994000072D4E8 /* RelayPairingNW.swift */,
 				B20000062FE994000072D4E8 /* RelayTransport.swift */,
+				B20000F02FE994000072D4E8 /* RelayTrust.swift */,
 				B20000082FE994000072D4E8 /* StatocystRelayPlugin.swift */,
 				B20000102FE994000072D4E8 /* RelayMediaProxy.swift */,
 				A10000032FE994000072D4E8 /* StatocystDatabase.swift */,
@@ -266,6 +269,7 @@
 				B20000032FE994000072D4E8 /* RelayKeychain.swift in Sources */,
 				B20000052FE994000072D4E8 /* RelayPairingNW.swift in Sources */,
 				B20000072FE994000072D4E8 /* RelayTransport.swift in Sources */,
+				B20000F12FE994000072D4E8 /* RelayTrust.swift in Sources */,
 				B20000092FE994000072D4E8 /* StatocystRelayPlugin.swift in Sources */,
 				B20000112FE994000072D4E8 /* RelayMediaProxy.swift in Sources */,
 				B20000132FE994000072D4E8 /* Pake.swift in Sources */,

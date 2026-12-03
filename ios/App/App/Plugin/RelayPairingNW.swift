@@ -28,7 +28,7 @@ final class NWRelayChannel: RelayChannel {
     private let readTimeout: TimeInterval
     let leaf = LeafRecorder()
 
-    init(host: String, port: UInt16, serverName: String, readTimeout: TimeInterval = 20) {
+    init(host: String, port: UInt16, serverName: String, dev: RelayDev, readTimeout: TimeInterval = 20) {
         self.readTimeout = readTimeout
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
@@ -45,7 +45,9 @@ final class NWRelayChannel: RelayChannel {
             } else {
                 first = SecTrustGetCertificateAtIndex(trust, 0)
             }
-            guard let cert = first, let spki = X509.spkiSha256(ofCertificate: Bytes(SecCertificateCopyData(cert) as Data)) else {
+            // System chain + hostname first (PROTOCOL.md §1); CPace then authenticates the leaf SPKI as ADb.
+            guard RelayTrust.evaluate(trust, relayHost: serverName, dev: dev),
+                  let cert = first, let spki = X509.spkiSha256(ofCertificate: Bytes(SecCertificateCopyData(cert) as Data)) else {
                 complete(false)
                 return
             }
@@ -167,7 +169,7 @@ enum RelayPairingNW {
     static func pair(relayHost: String, secret: String, lookup: String, deviceName: String, key: Enrollee,
                      dev: RelayDev, expectPin: Bytes?) throws -> Enrolled {
         let target = dev.target(relayHost)
-        let ch = NWRelayChannel(host: target?.host ?? relayHost, port: UInt16(clamping: target?.port ?? 443), serverName: relayHost)
+        let ch = NWRelayChannel(host: target?.host ?? relayHost, port: UInt16(clamping: target?.port ?? 443), serverName: relayHost, dev: dev)
         defer { ch.close() }
         try ch.open()
         guard let leaf = ch.leaf.value else { throw RelayError("protocol_error", "The relay presented no certificate.") }
