@@ -1,3 +1,4 @@
 Statocyst Relay: pair with a Jellyfin server through Statocyst Relay for remote access without port forwarding.
 Share link: send one song to a friend as a single-use link that plays in their browser.
+Share link: works without the relay too, when your Jellyfin server has a public HTTPS address and the Statocyst plugin.
 Links: statocyst://track links open and play the track in Statocyst.
