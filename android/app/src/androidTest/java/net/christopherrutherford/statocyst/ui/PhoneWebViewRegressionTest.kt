@@ -94,6 +94,28 @@ class PhoneWebViewRegressionTest {
             throw AssertionError("Timed out after ${timeoutMs}ms waiting for $expression; last evaluation=$last")
         }
 
+
+        fun shell(cmd: String): String = try {
+            java.io.FileInputStream(inst.uiAutomation.executeShellCommand(cmd).fileDescriptor).bufferedReader().use { it.readText() }
+        } catch (t: Throwable) { "shell '$cmd' failed: $t" }
+
+        fun windowState(): String = shell("dumpsys window windows").lineSequence()
+            .filter { Regex("mCurrentFocus|mFocusedApp|mFocusedWindow|Window #").containsMatchIn(it) }
+            .map { it.trim() }.take(40).joinToString("\n")
+
+        /** Injected touches only reach our own window; wait for it to hold focus and clear any system dialog or shade first. */
+        fun ensureAppWindowFocused() {
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (true) {
+                if (onUi("window focus") { web!!.hasWindowFocus() }) return
+                Log.w(TAG, "App window not focused before swipe; closing system dialogs. State:\n${windowState()}")
+                shell("cmd statusbar collapse")
+                shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+                if (SystemClock.uptimeMillis() > deadline) throw AssertionError("App window never gained focus before swipe. Windows:\n${windowState()}")
+                SystemClock.sleep(250)
+            }
+        }
+
         try {
             awaitStage("fixture ownership and insertion") {
                 check(runBlocking { db.mediaItemDao().getById(id) } == null) { "Refusing to overwrite pre-existing media id $id" }
@@ -194,10 +216,13 @@ class PhoneWebViewRegressionTest {
                 val tabRect = if (tapTabAfter != null) JSONObject(org.json.JSONTokener(js("JSON.stringify((()=>{const r=document.querySelectorAll('.mode-tabs [role=tab]')[$tapTabAfter].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})())")).nextValue() as String) else null
                 Log.i(TAG, "swipe selector=$selector bounds=$raw screen=($x,$y) distance=$distance")
                 js("window.__phoneTouchAbort?.abort(); window.__phoneTouchAbort=new AbortController(); window.__phoneTouches=[]; for(const t of ['touchstart','touchmove','touchend','touchcancel','click']) window.addEventListener(t,e=>{const p=e.changedTouches?.[0]||e; window.__phoneTouches.push({type:e.type,time:Math.round(e.timeStamp),trusted:e.isTrusted,x:p.clientX,y:p.clientY,target:e.target?.className,action:getComputedStyle(e.target).touchAction,tab:Array.from(document.querySelectorAll('.mode-tabs [role=tab]')).findIndex(t=>t.getAttribute('aria-selected')==='true')})},{capture:true,signal:window.__phoneTouchAbort.signal})", "capture touch events")
+                ensureAppWindowFocused()
                 val down = SystemClock.uptimeMillis()
                 fun motion(action: Int, px: Float, py: Float = y) {
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, px, py, 0)
-                    try { inst.sendPointerSync(event) } finally { event.recycle() }
+                    try { inst.sendPointerSync(event) }
+                    catch (e: IllegalArgumentException) { throw AssertionError("Touch injection rejected at ($px,$py). Windows:\n${windowState()}", e) }
+                    finally { event.recycle() }
                 }
                 motion(MotionEvent.ACTION_DOWN, x)
                 SystemClock.sleep(20); motion(MotionEvent.ACTION_MOVE, x + 2 * density * direction, y + 10 * density)
