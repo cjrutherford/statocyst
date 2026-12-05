@@ -229,11 +229,37 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         queue: [String],
         tabImageName: String? = nil
     ) -> CPListTemplate {
-        let cpSections = sections.map { section -> CPListSection in
-            let items: [CPListTemplateItem] = section.rows.map { row -> CPListTemplateItem in
-                makeItem(row, queue: queue)
+        // CarPlay rejects templates over its item/section limits, so truncate and say so.
+        let maxItems = max(2, CPListTemplate.maximumItemCount)
+        let maxSections = max(1, CPListTemplate.maximumSectionCount)
+        let totalRows = sections.reduce(0) { $0 + $1.rows.count }
+        let needsTruncation = totalRows > maxItems || sections.count > maxSections
+        var budget = needsTruncation ? maxItems - 1 : maxItems // reserve one row for the note
+        var shown = 0
+        var cpSections: [CPListSection] = []
+        for section in sections.prefix(maxSections) {
+            if budget <= 0 { break }
+            let rows = section.rows.prefix(budget)
+            budget -= rows.count
+            shown += rows.count
+            let items: [CPListTemplateItem] = rows.map { makeItem($0, queue: queue) }
+            cpSections.append(CPListSection(items: items, header: section.header, sectionIndexTitle: nil))
+        }
+        if needsTruncation {
+            let note = CPListItem(
+                text: "More\u{2026}",
+                detailText: "Showing \(shown) of \(totalRows). Use search or your phone to see the rest."
+            )
+            note.isEnabled = false
+            if let last = cpSections.popLast() {
+                cpSections.append(CPListSection(
+                    items: last.items + [note as CPListTemplateItem],
+                    header: last.header,
+                    sectionIndexTitle: nil
+                ))
+            } else {
+                cpSections.append(CPListSection(items: [note]))
             }
-            return CPListSection(items: items, header: section.header, sectionIndexTitle: nil)
         }
         let template = CPListTemplate(title: title, sections: cpSections)
         template.tabTitle = title

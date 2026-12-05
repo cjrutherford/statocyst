@@ -1,6 +1,7 @@
 import type {
   PodcastBridge,
   PodcastChangeEvent,
+  PodcastChapter,
   PodcastDirectoryStatus,
   PodcastDiscovery,
   PodcastEpisode,
@@ -9,6 +10,7 @@ import type {
   PodcastImportSummary,
   PodcastRefreshSummary,
   PodcastSearchResult,
+  PodcastTranscript,
   Result,
   Settings,
 } from '@statocyst/contracts';
@@ -20,8 +22,10 @@ import {
   parseAppleSearch,
   parseAppleTopCharts,
   parseFyydSearch,
+  parseChaptersJson,
   parseOpml,
   parsePodcastFeed,
+  parseTranscript,
   resolveHttpUrl,
   serializeOpml,
 } from '@statocyst/podcast-core';
@@ -67,6 +71,66 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
     const episodes = Array.isArray(result?.episodes) ? (result.episodes as PodcastEpisode[]) : [];
     options.rememberTracks?.(episodes);
     return episodes;
+  }
+
+  const SIDE_CACHE_LIMIT = 32;
+  const chaptersCache = new Map<string, PodcastChapter[]>();
+  const transcriptCache = new Map<string, PodcastTranscript | null>();
+
+  function remember2<T>(cache: Map<string, T>, key: string, value: T): T {
+    if (cache.size >= SIDE_CACHE_LIMIT) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, value);
+    return value;
+  }
+
+  type SideEpisode = PodcastEpisode & {
+    chaptersUrl?: string | null;
+    transcriptUrl?: string | null;
+    transcriptType?: string | null;
+  };
+
+  async function findEpisode(id: string): Promise<SideEpisode | null> {
+    const result = await plugin()?.getPodcastEpisode?.({ episodeId: id });
+    return (result?.episode as SideEpisode | null | undefined) ?? null;
+  }
+
+  /** Native HTTP (no CORS): public http(s) only, 1 MB chapters / 5 MB transcripts, 15 s. */
+  async function fetchSide(
+    url: string,
+    kind: 'chapters' | 'transcript',
+  ): Promise<{ body: string; contentType: string | null }> {
+    const method = plugin()?.fetchPodcastSideDocument;
+    if (typeof method !== 'function') throw new Error('This app version cannot load that document');
+    const result = await plugin().fetchPodcastSideDocument({ url, kind, allowLocalNetwork: await allowLocal() });
+    if (typeof result?.body !== 'string') throw new Error('The response is empty');
+    return { body: result.body, contentType: typeof result.contentType === 'string' ? result.contentType : null };
+  }
+
+  function sideError(label: string, error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    return `${label} could not be loaded${message ? `: ${message.slice(0, 160)}` : ''}`;
+  }
+
+  /** Podlove chapters live in the feed itself, which native storage does not keep; re-read the feed. */
+  async function inlineChapters(episode: PodcastEpisode): Promise<PodcastChapter[]> {
+    const feed = (await listFeeds()).find((item) => item.id === episode.feedId);
+    if (!feed) return [];
+    const allowLocalNetwork = await allowLocal();
+    const fetched = await plugin()?.fetchPodcastText?.({
+      url: feed.feedUrl,
+      allowLocalNetwork,
+      allowHtml: false,
+    });
+    if (!fetched?.body) return [];
+    const parsed = await parsePodcastFeed(String(fetched.body), {
+      feedUrl: feed.feedUrl,
+      resolvedUrl: String(fetched.finalUrl ?? feed.feedUrl),
+      allowLocalNetwork,
+    });
+    return parsed.episodes.find((item) => item.guid === episode.guid)?.inlineChapters ?? [];
   }
 
   async function cacheArtwork(url: string | null): Promise<string | null> {
@@ -340,6 +404,36 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
       };
     },
     listEpisodes: (feedId: string) => listEpisodes(feedId),
+    async getChapters(episodeId: string): Promise<Result<PodcastChapter[]>> {
+      const episode = await findEpisode(episodeId);
+      if (!episode) return fail('INVALID_ARGUMENT', 'Episode not found');
+      const cached = chaptersCache.get(episode.episodeId);
+      if (cached) return ok(cached);
+      const remember = (chapters: PodcastChapter[]) => ok(remember2(chaptersCache, episode.episodeId, chapters));
+      if (!episode.chaptersUrl) return remember(await inlineChapters(episode));
+      try {
+        const fetched = await fetchSide(episode.chaptersUrl, 'chapters');
+        const remote = parseChaptersJson(fetched.body);
+        return remember(remote.length ? remote : await inlineChapters(episode));
+      } catch (error) {
+        const inline = await inlineChapters(episode).catch(() => []);
+        if (inline.length) return remember(inline);
+        return fail('MEDIA_UNAVAILABLE', sideError('Chapters', error));
+      }
+    },
+    async getTranscript(episodeId: string): Promise<Result<PodcastTranscript | null>> {
+      const episode = await findEpisode(episodeId);
+      if (!episode) return fail('INVALID_ARGUMENT', 'Episode not found');
+      if (transcriptCache.has(episode.episodeId)) return ok(transcriptCache.get(episode.episodeId) ?? null);
+      if (!episode.transcriptUrl) return ok(null);
+      try {
+        const fetched = await fetchSide(episode.transcriptUrl, 'transcript');
+        const parsed = parseTranscript(fetched.body, episode.transcriptType ?? fetched.contentType);
+        return ok(remember2(transcriptCache, episode.episodeId, parsed));
+      } catch (error) {
+        return fail('MEDIA_UNAVAILABLE', sideError('Transcript', error));
+      }
+    },
     async getEpisode(episodeId: string): Promise<PodcastEpisode | null> {
       const result = await plugin()?.getPodcastEpisode?.({ episodeId });
       const episode = (result?.episode as PodcastEpisode | null | undefined) ?? null;

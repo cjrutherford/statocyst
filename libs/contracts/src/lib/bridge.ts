@@ -1,3 +1,4 @@
+import type { TrackDeepLink } from './deep-link';
 import type {
   CommandError,
   MediaForm,
@@ -46,6 +47,8 @@ export interface Settings {
   podcastAllowLocalNetwork: boolean;
   /** Refresh due podcast feeds after the app becomes interactive. */
   podcastRefreshOnLaunch: boolean;
+  /** Native haptic feedback on play/pause, favorites and the sleep timer. Default on; mobile only. */
+  hapticFeedback: boolean;
   /** Video presentation preference; absent on older hosts means auto. */
   videoPreference?: 'auto' | 'audio-only' | 'ask';
 }
@@ -161,6 +164,17 @@ export interface ImportProgress {
   currentPath: string | null;
 }
 
+/** One synced lyric line; `timeMs` is when it starts. */
+export interface LyricLine {
+  timeMs: number;
+  text: string;
+}
+
+/** Lyrics resolved on demand for a library track. Absent lyrics are `null`, not an error. */
+export type TrackLyrics =
+  | { kind: 'synced'; lines: LyricLine[]; source: 'embedded' | 'sidecar' }
+  | { kind: 'plain'; text: string; source: 'embedded' | 'sidecar' };
+
 export interface LibraryBridge {
   pickFiles(): Promise<ImportSummary>;
   pickFolder(): Promise<ImportSummary>;
@@ -171,6 +185,8 @@ export interface LibraryBridge {
   reanalyzeArtwork(): Promise<{ cleared: number; generation: number }>;
   stats(): Promise<LibraryStats>;
   removeTrack(trackId: string): Promise<Result<{ removed: boolean }>>;
+  /** Embedded or sidecar `.lrc` lyrics for a local track; `null` when none (always `null` on mobile). */
+  getLyrics(trackId: string): Promise<Result<TrackLyrics | null>>;
   onImportProgress(listener: (progress: ImportProgress) => void): () => void;
   cancelImport(): Promise<void>;
 }
@@ -206,6 +222,8 @@ export interface AppBridge {
   /** Open an allow-listed HTTP(S) link in the user's external browser. */
   openExternal(url: string): Promise<Result<{ opened: boolean }>>;
   quit(): void;
+  /** Validated `statocyst://` links opened while the app runs (desktop shell). Mobile delivers them through Capacitor `appUrlOpen`. */
+  onDeepLink?(listener: (link: TrackDeepLink) => void): () => void;
 }
 
 export interface DownloadView {
@@ -382,6 +400,100 @@ export interface JellyfinBridge {
   encryptionAvailable(): Promise<boolean>;
 }
 
+/** Why a relay pairing or status call failed. Mirrors PROTOCOL.md plus transport failures. */
+export type RelayErrorCode =
+  | 'invalid_input'
+  | 'wrong_code'
+  | 'code_refused'
+  | 'pin_mismatch'
+  | 'bad_request'
+  | 'csr_invalid'
+  | 'csr_key_unsupported'
+  | 'csr_key_mismatch'
+  | 'tls_failed'
+  | 'unreachable'
+  | 'timeout'
+  | 'protocol_error'
+  | 'storage_unavailable'
+  | 'internal_error'
+  // Song sharing (sender API).
+  | 'not_paired'
+  | 'not_relay_server'
+  | 'missing_token'
+  | 'forbidden'
+  | 'sharing_disabled'
+  | 'rate_limited'
+  | 'jellyfin_unavailable'
+  | 'not_found'
+  // Direct sharing (Jellyfin's own public address, no relay).
+  | 'no_public_url'
+  | 'plugin_missing';
+
+export interface RelayError {
+  code: RelayErrorCode;
+  message: string;
+}
+
+export type RelayResult<T> = { ok: true; value: T } | { ok: false; error: RelayError };
+
+/** What the renderer may know about the paired relay. Never includes key material. */
+export interface RelayStatus {
+  paired: boolean;
+  relayHost: string | null;
+  deviceId: string | null;
+  deviceName: string | null;
+  /** Hex SHA-256 of the pinned plugin identity key. */
+  pluginSpkiSha256: string | null;
+  pairedAt: string | null;
+  certNotAfter: string | null;
+}
+
+/** A freshly created share link. The plugin returns `url` only once. */
+export interface ShareLink {
+  /** Absent means relay. */
+  mode?: ShareMode;
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+
+/** relay: over the paired relay host. direct: on Jellyfin's own public HTTPS address, no relay. */
+export type ShareMode = 'relay' | 'direct';
+
+/** What `GET /StatocystRelay/DirectShares/Info` reports. */
+export interface DirectShareInfo {
+  enabled: boolean;
+  baseUrl: string | null;
+  reason: string | null;
+}
+
+export type ShareStatus = 'active' | 'played' | 'expired';
+
+export interface ShareSummary {
+  /** Absent means relay. */
+  mode?: ShareMode;
+  id: string;
+  itemId: string;
+  title: string;
+  artist: string;
+  createdAt: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  status: ShareStatus;
+}
+
+export interface RelayBridge {
+  pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>>;
+  status(): Promise<RelayStatus>;
+  unpair(): Promise<RelayStatus>;
+  /** Single-use song share links over the paired relay. Absent on hosts without share support. */
+  createShare?(serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode): Promise<RelayResult<ShareLink>>;
+  listShares?(serverId: string, mode?: ShareMode): Promise<RelayResult<ShareSummary[]>>;
+  deleteShare?(serverId: string, id: string, mode?: ShareMode): Promise<RelayResult<null>>;
+  /** Probes a server for direct sharing (no relay needed). Absent on hosts without direct support. */
+  directShareInfo?(serverId: string): Promise<RelayResult<DirectShareInfo>>;
+}
+
 export interface ElectronBridgeError {
   code: string;
   message: string;
@@ -399,6 +511,8 @@ export interface StatocystBridge {
   engine: EngineBridge;
   settings: SettingsBridge;
   jellyfin: JellyfinBridge;
+  /** Statocyst Relay pairing. Absent on hosts without relay support. */
+  relay?: RelayBridge;
   /** Podcast library and discovery. Absent on hosts without podcast support. */
   podcast?: PodcastBridge;
   downloads: DownloadsBridge;

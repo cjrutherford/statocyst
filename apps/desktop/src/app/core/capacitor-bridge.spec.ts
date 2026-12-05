@@ -1,0 +1,175 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CapacitorBridge } from './capacitor-bridge';
+
+// The vitest config has no workspace path aliases; the queue model is unused here.
+vi.mock('./podcast-bridge', () => ({ createCapacitorPodcastBridge: vi.fn(() => ({})) }));
+vi.mock('@statocyst/playback-core', () => ({
+  applyQueueCommand: vi.fn(),
+  advanceAfterEnd: vi.fn(),
+  createQueue: vi.fn(() => ({ entries: [], currentEntryId: null })),
+  currentEntry: vi.fn(() => null),
+}));
+
+class MemoryStorage {
+  private data = new Map<string, string>();
+  get length() { return this.data.size; }
+  key(i: number) { return [...this.data.keys()][i] ?? null; }
+  getItem(k: string) { return this.data.get(k) ?? null; }
+  setItem(k: string, v: string) { this.data.set(k, String(v)); }
+  removeItem(k: string) { this.data.delete(k); }
+  keys() { return [...this.data.keys()]; }
+}
+
+interface Native { sessions: Map<string, any>; plugin: any }
+
+function install(initial: any[] = [], failSave = false): { storage: MemoryStorage; native: Native } {
+  const storage = new MemoryStorage();
+  const sessions = new Map<string, any>(initial.map((s) => [s.serverId, s]));
+  const plugin = {
+    listSessions: vi.fn(async () => ({
+      sessions: [...sessions.values()].map((s) => ({
+        serverId: s.serverId, url: s.url, userId: s.userId, hasToken: !!s.token,
+      })),
+    })),
+    saveSession: vi.fn(async (s: any) => {
+      if (failSave) throw new Error('keystore down');
+      sessions.set(s.serverId, s);
+    }),
+    removeSession: vi.fn(async ({ serverId }: any) => { sessions.delete(serverId); }),
+    login: vi.fn(async () => ({ accessToken: 'tok-new', userId: 'u2', userName: 'bob', serverId: 'jf2' })),
+    syncCatalog: vi.fn(async () => ({ total: 1, imported: 1 })),
+  };
+  (globalThis as any).localStorage = storage;
+  (globalThis as any).window = { Capacitor: { Plugins: { Statocyst: plugin } } };
+  return { storage, native: { sessions, plugin } };
+}
+
+const server = (over: object = {}) => ({
+  id: 'jf1', jellyfinId: 'jf1', url: 'https://jf.example', name: 'JF', connected: true, userName: 'amy', ...over,
+});
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe('CapacitorBridge Jellyfin session storage', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('migrates legacy localStorage tokens to native and removes them', async () => {
+    const { storage, native } = install();
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));
+    storage.setItem('statocyst.jellyfin.token.jf1', 'legacy-token');
+    storage.setItem('statocyst.jellyfin.userId.jf1', 'u1');
+    new CapacitorBridge();
+    await tick();
+    expect(native.sessions.get('jf1')).toMatchObject({ token: 'legacy-token', userId: 'u1', url: 'https://jf.example' });
+    expect(storage.keys().filter((k) => k.includes('.token.'))).toEqual([]);
+    expect(storage.getItem('statocyst.jellyfin.userId.jf1')).toBeNull();
+  });
+
+  it('does not overwrite an existing native session and still removes the legacy token', async () => {
+    const { storage, native } = install([{ serverId: 'jf1', url: 'https://jf.example', userId: 'u1', token: 'native-token' }]);
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));
+    storage.setItem('statocyst.jellyfin.token.jf1', 'old');
+    storage.setItem('statocyst.jellyfin.userId.jf1', 'u1');
+    new CapacitorBridge();
+    await tick();
+    expect(native.plugin.saveSession).not.toHaveBeenCalled();
+    expect(native.sessions.get('jf1').token).toBe('native-token');
+    expect(storage.getItem('statocyst.jellyfin.token.jf1')).toBeNull();
+  });
+
+  it('keeps the legacy token when the native save fails so it can retry', async () => {
+    const { storage } = install([], true);
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));
+    storage.setItem('statocyst.jellyfin.token.jf1', 'legacy-token');
+    storage.setItem('statocyst.jellyfin.userId.jf1', 'u1');
+    new CapacitorBridge();
+    await tick();
+    expect(storage.getItem('statocyst.jellyfin.token.jf1')).toBe('legacy-token');
+  });
+
+  it('never drops a native session just because localStorage has no token', async () => {
+    const { storage, native } = install([{ serverId: 'jf1', url: 'https://jf.example', userId: 'u1', token: 't' }]);
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));
+    new CapacitorBridge();
+    await tick();
+    expect(native.plugin.removeSession).not.toHaveBeenCalled();
+    expect(native.sessions.has('jf1')).toBe(true);
+  });
+
+  it('login saves to native and never writes the token to localStorage', async () => {
+    const { storage, native } = install();
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server({ id: 'tmp', jellyfinId: '', connected: false })]));
+    const bridge: any = new CapacitorBridge();
+    const result = await bridge.jellyfin.login('https://jf.example', 'bob', 'pw');
+    expect(result.ok).toBe(true);
+    expect(native.sessions.get('jf2')).toMatchObject({ token: 'tok-new', userId: 'u2' });
+    for (const k of storage.keys()) expect(storage.getItem(k)).not.toContain('tok-new');
+    expect(storage.keys().some((k) => k.includes('.token.'))).toBe(false);
+  });
+
+  it('sync reads userId from native and sends no token from the renderer', async () => {
+    const { storage, native } = install([{ serverId: 'jf1', url: 'https://jf.example', userId: 'u1', token: 't' }]);
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));
+    const bridge: any = new CapacitorBridge();
+    const result = await bridge.jellyfin.sync('jf1');
+    expect(result.ok).toBe(true);
+    const args = native.plugin.syncCatalog.mock.calls[0][0];
+    expect(args.userId).toBe('u1');
+    expect(args.token).toBeUndefined();
+  });
+});
+
+describe('CapacitorBridge relay wiring', () => {
+  it('is absent when the native StatocystRelay plugin is not registered', () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    expect(bridge.relay).toBeUndefined();
+  });
+
+  it('forwards pair, status and unpair to the native plugin and passes RelayResult through', async () => {
+    install();
+    const status = { paired: true, relayHost: 'a.tunnel.example.net', deviceId: 'd', deviceName: 'Pixel', pluginSpkiSha256: 'ab', pairedAt: 'p', certNotAfter: 'n' };
+    const relay = {
+      pair: vi.fn(async () => ({ ok: true, value: status })),
+      status: vi.fn(async () => status),
+      unpair: vi.fn(async () => ({ ...status, paired: false })),
+    };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect(await bridge.relay.pair('a.tunnel.example.net', 'K7QD-M2X9PW', 'Pixel')).toEqual({ ok: true, value: status });
+    expect(relay.pair).toHaveBeenCalledWith({ host: 'a.tunnel.example.net', code: 'K7QD-M2X9PW', deviceName: 'Pixel' });
+    expect((await bridge.relay.status()).paired).toBe(true);
+    expect((await bridge.relay.unpair()).paired).toBe(false);
+  });
+
+  it('forwards share calls with the native argument names and hides them on an older plugin', async () => {
+    install();
+    const ok = { ok: true, value: { id: 's', url: 'https://x/s/t', expiresAt: 'e' } };
+    const relay: any = {
+      pair: vi.fn(), status: vi.fn(), unpair: vi.fn(),
+      createShare: vi.fn(async () => ok),
+      listShares: vi.fn(async () => ({ ok: true, value: [] })),
+      deleteShare: vi.fn().mockRejectedValueOnce(new Error('boom')),
+    };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect(await bridge.relay.createShare('jf1', 'item', 24)).toEqual(ok);
+    expect(relay.createShare).toHaveBeenCalledWith({ serverId: 'jf1', itemId: 'item', expiresInHours: 24 });
+    expect(await bridge.relay.listShares('jf1')).toEqual({ ok: true, value: [] });
+    expect(relay.listShares).toHaveBeenCalledWith({ serverId: 'jf1' });
+    expect((await bridge.relay.deleteShare('jf1', 's')).error.code).toBe('internal_error');
+    expect(relay.deleteShare).toHaveBeenCalledWith({ serverId: 'jf1', id: 's' });
+    delete relay.createShare;
+    const old: any = new CapacitorBridge();
+    expect(old.relay.createShare).toBeUndefined();
+    expect(typeof old.relay.pair).toBe('function');
+  });
+
+  it('maps a native rejection to an internal_error result and keeps expected failures as results', async () => {
+    install();
+    const relay = { pair: vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ ok: false, error: { code: 'wrong_code', message: 'x' } }), status: vi.fn(), unpair: vi.fn() };
+    (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
+    const bridge: any = new CapacitorBridge();
+    expect((await bridge.relay.pair('h.example.net', 'c', 'n')).error.code).toBe('internal_error');
+    expect((await bridge.relay.pair('h.example.net', 'c', 'n')).error.code).toBe('wrong_code');
+  });
+});

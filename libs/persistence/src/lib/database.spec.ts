@@ -341,6 +341,19 @@ describe('jellyfin server profiles and accounts', () => {
   });
 });
 
+describe('jellyfin track ids for share links', () => {
+  it('exposes the server entry id and item id for Jellyfin tracks only', async () => {
+    const { db } = await open();
+    const jf = await db.upsertSource({ kind: 'jellyfin', label: 'Home', rootPath: 'server-entry-1' });
+    const local = await db.upsertSource({ kind: 'local', label: 'Music', rootPath: '/music' });
+    const remote = await db.upsertTrack(track({ sourceId: jf.id, path: 'item-abc', pathKey: 'jellyfin:j:item-abc' }));
+    const file = await db.upsertTrack(track({ sourceId: local.id }));
+    expect(await db.getTrack(remote.track.id)).toMatchObject({ jellyfinServerId: 'server-entry-1', jellyfinItemId: 'item-abc' });
+    expect(await db.getTrack(file.track.id)).toMatchObject({ jellyfinServerId: null, jellyfinItemId: null });
+    await db.close();
+  });
+});
+
 describe('podcast catalog', () => {
   const feedInput = (overrides: Partial<PodcastFeedUpsert> = {}): PodcastFeedUpsert => ({
     feedUrl: 'https://feeds.example.com/deep-water.xml',
@@ -474,6 +487,22 @@ describe('podcast catalog', () => {
     expect(stored?.played).toBe(true);
     expect(stored?.completed).toBe(true);
     expect(stored?.resumePositionMs).toBe(0);
+    await db.close();
+  });
+
+  it('round-trips inline chapters on an episode', async () => {
+    const { db } = await open();
+    const feed = await seedFeed(db);
+    const [saved] = await db.savePodcastEpisodes(feed.id, [
+      episodeInput({
+        feedId: feed.id,
+        inlineChapters: [{ startMs: 62_500, title: 'Cold open', imageUrl: null, url: 'https://x.test/a' }],
+      }),
+    ]);
+    const stored = await db.getPodcastEpisode(saved.episodeId);
+    expect(stored?.inlineChapters).toEqual([
+      { startMs: 62_500, title: 'Cold open', imageUrl: null, url: 'https://x.test/a' },
+    ]);
     await db.close();
   });
 

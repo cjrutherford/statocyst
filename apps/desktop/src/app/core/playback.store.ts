@@ -10,6 +10,8 @@ import type {
   Track,
 } from '@statocyst/contracts';
 import { bridge } from './bridge';
+import { SleepTimer, type SleepMode } from './sleep-timer';
+import { describeError } from './error-messages';
 import { ToastStore } from './toast.store';
 
 const EMPTY_SNAPSHOT: PlaybackSnapshot = {
@@ -53,6 +55,8 @@ const QUEUE_COMMANDS = new Set<PlaybackCommand['type']>([
   'clear',
 ]);
 
+const RETRY_COMMANDS = new Set<PlaybackCommand['type']>(['play', 'playEntry', 'skipNext', 'skipPrevious']);
+
 @Injectable({ providedIn: 'root' })
 export class PlaybackStore {
   private readonly destroyRef = inject(DestroyRef);
@@ -79,6 +83,12 @@ export class PlaybackStore {
    * this only changes when playback actually moves to a new entry, so listening
    * history can record real starts rather than restored or repainted state.
    */
+  /** Session-only sleep timer; fades and pauses, then restores the volume. */
+  readonly sleep = new SleepTimer({
+    volume: () => this.snapshot().volume,
+    setVolume: (volume) => this.command({ type: 'setVolume', volume: Math.min(1, Math.max(0, volume)) }),
+    pause: () => this.command({ type: 'pause' }),
+  });
   readonly lastTrackChange = signal<QueueEntryView | null>(null);
 
   readonly track = computed<Track | null>(() => this.snapshot().track);
@@ -145,8 +155,8 @@ export class PlaybackStore {
       result = { ok: false, error: { code: 'INTERNAL_ERROR', message: String(error) } };
     }
     if (!result.ok) {
-      this.lastError.set(result.error.message);
-      this.toasts.error(result.error.message, result.error.code);
+      this.lastError.set(describeError(result.error.code, result.error.message));
+      this.toasts.failure(result.error, RETRY_COMMANDS.has(command.type) ? () => void this.command(command) : undefined);
       return result;
     }
     this.snapshot.set(result.value);
@@ -177,6 +187,11 @@ export class PlaybackStore {
 
   async playEntry(entryId: string): Promise<void> {
     await this.command({ type: 'playEntry', entryId });
+  }
+
+  setSleepTimer(mode: SleepMode | null): void {
+    if (mode === null) this.sleep.cancel();
+    else this.sleep.start(mode, this.snapshot().currentEntryId);
   }
 
   async toggle(): Promise<void> {
@@ -288,6 +303,7 @@ export class PlaybackStore {
         this.positionRevision += 1;
         this.positionMs.set(event.positionMs);
         this.durationMs.update((current) => event.durationMs || current);
+        this.sleep.onPosition(event.positionMs, this.durationMs());
         break;
       case 'queueChanged':
         if (event.queue.context !== 'music') break;
@@ -296,10 +312,11 @@ export class PlaybackStore {
         break;
       case 'trackChanged':
         this.lastTrackChange.set(event.entry);
+        this.sleep.onTrackChanged(event.entry.entryId);
         break;
       case 'error':
-        this.lastError.set(event.error.message);
-        this.toasts.error(event.error.message, event.error.code);
+        this.lastError.set(describeError(event.error.code, event.error.message));
+        this.toasts.failure(event.error);
         break;
     }
   }

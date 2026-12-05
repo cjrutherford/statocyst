@@ -923,7 +923,10 @@ final class PlaybackManager: NSObject {
         currentUsesTranscode = wantsTranscode && !resolved.isLocal && (track?.sourceKind.hasPrefix("jellyfin") ?? false)
 
         let asset: AVURLAsset
-        if !resolved.isLocal, let track = track, let session = JellyfinSessions.forTrack(track) {
+        if !resolved.isLocal, let proxied = LocalMediaServer.relayUri(for: url), let proxiedUrl = URL(string: proxied) {
+            // AVPlayer cannot do client certificates: LocalMediaServer fetches relay media over pinned mTLS and adds the token.
+            asset = AVURLAsset(url: proxiedUrl)
+        } else if !resolved.isLocal, let track = track, let session = JellyfinSessions.forTrack(track) {
             let headers = ["Authorization": JellyfinAuth.header(token: session.token)]
             asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         } else {

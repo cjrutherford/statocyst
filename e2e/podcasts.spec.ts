@@ -8,6 +8,12 @@ import { join, resolve } from 'node:path';
 const root = resolve(__dirname, '..');
 const audio = readFileSync(join(root, 'resources/demo/01-sonar-bloom.mp3'));
 
+// Evidence screenshots are tracked files; only rewrite them when asked.
+async function captureEvidence(target: Page, name: string, fullPage: boolean): Promise<void> {
+  if (process.env['STATOCYST_CAPTURE_EVIDENCE'] !== '1') return;
+  await target.screenshot({ path: join(root, 'evidence/screenshots', name), fullPage });
+}
+
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
@@ -191,10 +197,7 @@ test('subscribes, plays, marks played and keeps the podcast bar across views', a
   );
   await expect(page.getByRole('tab', { name: /Subscribed/ })).toBeVisible();
   await expect(page.getByRole('tab', { name: /Downloaded/ })).toBeVisible();
-  await page.screenshot({
-    path: join(root, 'evidence/screenshots/s045-podcast-discovery.png'),
-    fullPage: true,
-  });
+  await captureEvidence(page, 's045-podcast-discovery.png', true);
   await page.locator('#podcast-search').fill('deep');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(
@@ -313,11 +316,20 @@ test('subscribes, plays, marks played and keeps the podcast bar across views', a
     )
     .toBe(1.5);
 
-  await page.screenshot({ path: join(root, 'evidence/screenshots/s045-podcasts.png'), fullPage: false });
+  await captureEvidence(page, 's045-podcasts.png', false);
 
   await page.waitForTimeout(800);
   await page.locator('.nav__item').filter({ hasText: 'Podcasts' }).click();
-  await page.locator('.back').click();
+  // The first Back closes the open "Show settings" panel; keep going until the
+  // feed list tabs are showing.
+  const sectionTabs = page.locator('[aria-label="Podcast sections"] [role=tab]');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.waitForTimeout(400);
+    if (await sectionTabs.first().isVisible()) break;
+    const back = page.locator('.back:visible').first();
+    if ((await back.count()) > 0) await back.click();
+  }
+  await expect(sectionTabs.first()).toBeVisible();
   await page.getByRole('tab', { name: /Downloaded/ }).click();
   await expect(
     page.locator('.episode').filter({ hasText: 'Second E2E Episode' }),

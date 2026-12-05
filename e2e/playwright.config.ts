@@ -1,8 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { resolve } from 'node:path';
 
-const evidence = resolve(__dirname, '..', 'evidence');
-
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
@@ -13,9 +11,9 @@ export default defineConfig({
   retries: 0,
   reporter: [
     ['list'],
-    ['html', { outputFolder: resolve(evidence, 'artifacts/playwright-report'), open: 'never' }],
+    ['html', { outputFolder: resolve(__dirname, '..', 'test-results/playwright-report'), open: 'never' }],
   ],
-  outputDir: resolve(evidence, 'artifacts/playwright-output'),
+  outputDir: resolve(__dirname, '..', 'test-results/playwright-output'),
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

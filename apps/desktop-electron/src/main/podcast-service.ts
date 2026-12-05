@@ -5,6 +5,7 @@ import type {
   ErrorCode,
   MediaForm,
   PodcastChangeEvent,
+  PodcastChapter,
   PodcastDirectoryStatus,
   PodcastDiscovery,
   PodcastEpisode,
@@ -13,6 +14,7 @@ import type {
   PodcastImportSummary,
   PodcastRefreshSummary,
   PodcastSearchResult,
+  PodcastTranscript,
   Result,
 } from '@statocyst/contracts';
 import { fail, ok } from '@statocyst/contracts';
@@ -21,6 +23,8 @@ import {
   decodeEntities,
   normalizeFeedUrl,
   parseAppleSearch,
+  parseChaptersJson,
+  parseTranscript,
   parseAppleTopCharts,
   parseFyydSearch,
   buildPodcastDiscovery,
@@ -39,7 +43,13 @@ import type {
   StoredPodcastFeed,
 } from '@statocyst/persistence';
 import type { TokenCodec } from './credential-store';
-import { PodcastFetchError, type FeedFetcher, type FetchedText } from './podcast-fetcher';
+import {
+  PodcastFetchError,
+  readLimited,
+  type FeedFetcher,
+  type FetchedText,
+} from './podcast-fetcher';
+import { createPublicUrlGuard, fetchFollowingRedirects, RemoteFetchError } from './remote-fetch';
 import { PodcastDirectoryError, PodcastIndexClient } from './podcast-index-client';
 import type { Logger } from './logger';
 
@@ -80,10 +90,27 @@ export interface ImportOpmlOptions {
   refresh?: boolean;
 }
 
+const SIDE_DOCUMENT_TIMEOUT_MS = 15_000;
+const SIDE_CHAPTERS_MAX_BYTES = 1024 * 1024;
+const SIDE_TRANSCRIPT_MAX_BYTES = 5 * 1024 * 1024;
+const SIDE_CACHE_LIMIT = 64;
+
+function sideDocumentError(label: string, error: unknown): string {
+  if (error instanceof PodcastFetchError || error instanceof RemoteFetchError) {
+    return `${label} could not be loaded: ${error.message}`;
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return `${label} could not be loaded: the source did not respond in time`;
+  }
+  return `${label} could not be loaded`;
+}
+
 export class PodcastService {
   private timer: NodeJS.Timeout | null = null;
   private launchTimer: NodeJS.Timeout | null = null;
   private readonly now: () => Date;
+  private readonly chaptersCache = new Map<string, PodcastChapter[]>();
+  private readonly transcriptCache = new Map<string, PodcastTranscript | null>();
 
   constructor(private readonly options: PodcastServiceOptions) {
     this.now = options.now ?? (() => new Date());
@@ -255,6 +282,105 @@ export class PodcastService {
   async getEpisode(episodeId: string): Promise<PodcastEpisode | null> {
     const episode = await this.database.getPodcastEpisode(episodeId);
     return episode ? toPodcastEpisode(episode) : null;
+  }
+
+  /** Episode by row id, falling back to the playback media id the renderer holds. */
+  private async findEpisode(id: string): Promise<StoredPodcastEpisode | null> {
+    if (!id) return null;
+    return (
+      (await this.database.getPodcastEpisode(id)) ??
+      (await this.database.getPodcastEpisodeByMediaItemId(id))
+    );
+  }
+
+  /**
+   * Fetches a publisher-supplied side document (chapters, transcript) through
+   * the redirect-following, public-address-guarded path with a size cap and
+   * timeout.
+   */
+  private async fetchSideDocument(
+    url: string,
+    accept: string,
+    maxBytes: number,
+  ): Promise<{ body: string; contentType: string | null }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SIDE_DOCUMENT_TIMEOUT_MS);
+    try {
+      const { response } = await fetchFollowingRedirects(url, {
+        headers: { 'User-Agent': this.options.userAgent, Accept: accept },
+        connectTimeoutMs: SIDE_DOCUMENT_TIMEOUT_MS,
+        signal: controller.signal,
+        guard: createPublicUrlGuard({ allowLocalNetwork: this.options.allowLocalNetwork }),
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new PodcastFetchError('HTTP_ERROR', `The source returned HTTP ${response.status}`, response.status);
+      }
+      const length = Number(response.headers.get('content-length') ?? 0);
+      if (length > maxBytes) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new PodcastFetchError('TOO_LARGE', `The response is larger than ${maxBytes} bytes`);
+      }
+      const buffer = await readLimited(response, maxBytes);
+      return {
+        body: buffer.toString('utf8'),
+        contentType: response.headers.get('content-type'),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private sideCache<T>(cache: Map<string, T>, key: string, value: T): T {
+    if (cache.size >= SIDE_CACHE_LIMIT) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, value);
+    return value;
+  }
+
+  async getChapters(id: string): Promise<Result<PodcastChapter[]>> {
+    const episode = await this.findEpisode(id);
+    if (!episode) return fail('INVALID_ARGUMENT', 'Episode not found');
+    const cached = this.chaptersCache.get(episode.episodeId);
+    if (cached) return ok(cached);
+    const inline = episode.inlineChapters ?? [];
+    if (!episode.chaptersUrl) return ok(inline);
+    try {
+      const fetched = await this.fetchSideDocument(
+        episode.chaptersUrl,
+        'application/json+chapters, application/json;q=0.9, */*;q=0.1',
+        SIDE_CHAPTERS_MAX_BYTES,
+      );
+      const remote = parseChaptersJson(fetched.body);
+      return ok(
+        this.sideCache(this.chaptersCache, episode.episodeId, remote.length ? remote : inline),
+      );
+    } catch (error) {
+      if (inline.length) return ok(inline);
+      return fail('MEDIA_UNAVAILABLE', sideDocumentError('Chapters', error));
+    }
+  }
+
+  async getTranscript(id: string): Promise<Result<PodcastTranscript | null>> {
+    const episode = await this.findEpisode(id);
+    if (!episode) return fail('INVALID_ARGUMENT', 'Episode not found');
+    if (this.transcriptCache.has(episode.episodeId)) {
+      return ok(this.transcriptCache.get(episode.episodeId) ?? null);
+    }
+    if (!episode.transcriptUrl) return ok(null);
+    try {
+      const fetched = await this.fetchSideDocument(
+        episode.transcriptUrl,
+        'application/x-subrip, text/vtt, application/json, text/plain, text/html;q=0.8, */*;q=0.1',
+        SIDE_TRANSCRIPT_MAX_BYTES,
+      );
+      const parsed = parseTranscript(fetched.body, episode.transcriptType ?? fetched.contentType);
+      return ok(this.sideCache(this.transcriptCache, episode.episodeId, parsed));
+    } catch (error) {
+      return fail('MEDIA_UNAVAILABLE', sideDocumentError('Transcript', error));
+    }
   }
 
   async setPlayed(episodeId: string, played: boolean): Promise<Result<PodcastEpisode>> {
@@ -563,10 +689,16 @@ export class PodcastService {
   }
 
   private async refreshIds(ids: readonly string[]): Promise<void> {
-    const feeds = (
-      await Promise.all(ids.map((id) => this.database.getPodcastFeed(id)))
-    ).filter((feed): feed is StoredPodcastFeed => feed !== null);
-    await this.refreshMany(feeds, null);
+    try {
+      const feeds = (
+        await Promise.all(ids.map((id) => this.database.getPodcastFeed(id)))
+      ).filter((feed): feed is StoredPodcastFeed => feed !== null);
+      await this.refreshMany(feeds, null);
+    } catch (error) {
+      this.options.logger.warn('podcast.refresh.failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private async refreshOne(
@@ -920,6 +1052,7 @@ function toEpisodeUpsert(
     imageUrl: episode.imageUrl,
     explicit: episode.explicit,
     chaptersUrl: episode.chaptersUrl,
+    inlineChapters: episode.inlineChapters,
     transcriptUrl: episode.transcriptUrl,
     transcriptType: episode.transcriptType,
     firstSeenAt,

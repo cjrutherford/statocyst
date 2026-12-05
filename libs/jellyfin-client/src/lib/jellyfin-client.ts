@@ -112,17 +112,32 @@ function authorizationHeader(identity: ClientIdentity, token?: string): string {
   return `MediaBrowser ${parts.join(', ')}`;
 }
 
-async function requestJson(
+export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+
+export async function requestJson(
   fetchImpl: FetchLike,
   url: string,
   init: RequestInit,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
-  const response = await fetchImpl(url, {
-    ...init,
-    headers: { Accept: 'application/json', ...(init.headers ?? {}) },
-    redirect: 'error',
-  });
-  const text = await response.text();
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetchImpl(url, {
+      ...init,
+      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      redirect: 'error',
+      signal,
+    });
+    text = await response.text();
+  } catch (error) {
+    if (timeout.aborted) {
+      throw new JellyfinError('UNREACHABLE', 'The server did not respond in time');
+    }
+    throw error;
+  }
   let body: unknown = null;
   if (text) {
     try {

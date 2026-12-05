@@ -5,7 +5,27 @@
    density changes are a single attribute on <html>.
 --------------------------------------------------------------------------- */
 
+/* Bundled variable fonts (SIL OFL 1.1, see public/fonts/*-OFL.txt). Latin subset; CSP font-src 'self'. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../public/fonts/Inter-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('../public/fonts/SpaceGrotesk-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
+  /* widest content column of the list views; grows on large displays */
+  --content-max: 1480px;
   /* palette */
   --abyss-950: #03070f;
   --abyss-900: #050a18;
@@ -32,10 +52,15 @@
   --line-strong: rgba(148, 197, 255, 0.26);
   --text: #e9f4ff;
   --muted: #a9c0d8;
+  --quiet-text: #d3e3f4;
   --muted-dim: #8ba4c0;
   --focus: rgba(56, 225, 255, 0.55);
   --shadow: 0 24px 70px rgba(0, 5, 18, 0.55);
   --on-accent: #03121f;
+  --menu-solid: #0b1529;
+  --menu-hover: rgba(148, 197, 255, 0.12);
+  --empty-title: var(--text);
+  --empty-text: var(--muted);
 
   /* themed surfaces (used by views and chrome so light mode stays coherent) */
   --surface-1: rgba(6, 13, 28, 0.62);
@@ -86,6 +111,12 @@
   accent-color: var(--cyan);
 }
 
+@media (min-width: 1700px) {
+  :root {
+    --content-max: 1760px;
+  }
+}
+
 :root[data-theme='light'],
 :root[data-resolved-theme='light'] {
   --bg: #eef4fb;
@@ -96,6 +127,7 @@
   --line-strong: rgba(16, 54, 92, 0.24);
   --text: #0a1a2c;
   --muted: #44607d;
+  --quiet-text: #243f5a;
   --muted-dim: #55718c;
   --cyan: #087699;
   --cyan-soft: #1c9fbe;
@@ -108,6 +140,10 @@
   --focus: rgba(10, 143, 184, 0.5);
   --shadow: 0 20px 50px rgba(20, 50, 84, 0.14);
   --on-accent: #ffffff;
+  --menu-solid: #ffffff;
+  --menu-hover: rgba(10, 143, 184, 0.1);
+  --empty-title: #0a1a2c;
+  --empty-text: #38526c;
   --surface-1: rgba(255, 255, 255, 0.72);
   --surface-2: rgba(255, 255, 255, 0.86);
   --surface-3: rgba(255, 255, 255, 0.56);
@@ -123,11 +159,11 @@
   --foam-2: rgba(8, 120, 155, 0.45);
   --foam-border: rgba(2, 80, 105, 0.16);
   --foam-glow: rgba(2, 100, 130, 0.2);
-  --chrome-top: rgba(255, 255, 255, 0.92);
-  --chrome-bottom: rgba(235, 242, 250, 0.96);
+  --chrome-top: rgba(255, 255, 255, 0.99);
+  --chrome-bottom: rgba(240, 245, 251, 1);
   --chrome-shadow: 0 -18px 50px rgba(20, 50, 84, 0.12);
   --sidebar-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(236, 243, 251, 0.96)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(238, 244, 251, 1)),
     radial-gradient(circle at 20% 0%, rgba(10, 143, 184, 0.1), transparent 55%);
   color-scheme: light;
 }
@@ -314,10 +350,21 @@ button {
   transform: translateY(-1px) scale(1.015);
 }
 
-.btn--quiet {
-  border-color: var(--line);
-  background: transparent;
+.btn--primary:disabled {
+  background: var(--surface-3);
+  background-image: none;
+  border: 1px dashed var(--line-strong);
   color: var(--muted);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.btn--quiet {
+  /* Tertiary, not disabled: text stays well above 4.5:1 in both themes. */
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--quiet-text);
 }
 
 .btn--quiet:hover:not(:disabled) {
@@ -357,7 +404,8 @@ button {
   transition:
     color 130ms ease,
     background 130ms ease,
-    border-color 130ms ease;
+    border-color 130ms ease,
+    transform 90ms ease;
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -472,6 +520,28 @@ button {
   animation-name: surface-in;
 }
 
+::view-transition-group(np-art) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-tide, cubic-bezier(0.2, 0.7, 0.2, 1));
+}
+::view-transition-old(np-art),
+::view-transition-new(np-art) {
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Artwork-derived accent: registered so the colour can animate between tracks. */
+@property --np-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #38e1ff;
+}
+@property --np-glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(56, 225, 255, 0.34);
+}
+
 /* Fallback when the WebView has no View Transitions API. */
 :root[data-transition-fallback='true'][data-transition='dive'] .view-host {
   animation: dive-in var(--motion-page, 320ms) var(--ease-tide) both;
@@ -558,6 +628,11 @@ button {
   padding-right: max(12px, env(safe-area-inset-right, 0px));
 }
 
+/* Light water: the bubbles are decoration; keep them faint so they never compete with labels. */
+:root[data-resolved-theme='light'] sc-underwater-backdrop .motes {
+  opacity: 0.4;
+}
+
 /* Light water gets larger, teal-edged bubbles so they read against the pale background. */
 :root[data-resolved-theme='light'] .mote {
   width: calc(var(--s, 4px) * 1.8);
@@ -613,4 +688,194 @@ button {
   .chip-toggle {
     min-height: 44px;
   }
+}
+
+/* --------------------------------------------------------------------------
+   Hit areas: a pseudo-element extends the target to 44x44 CSS px without
+   changing how the control looks (nav rail items, track-row icon actions).
+--------------------------------------------------------------------------- */
+
+.nav__item {
+  min-height: 44px;
+}
+
+.track-row .icon-btn,
+.detail-track .icon-btn,
+.row-actions .icon-btn {
+  position: relative;
+}
+
+.track-row .icon-btn::after,
+.detail-track .icon-btn::after,
+.row-actions .icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+/* Desktop pointer hit areas: tabs, header and row icon buttons reach 44px without
+   changing their painted size. The pseudo-element only grows the target. */
+@media (min-width: 721px) {
+  .icon-btn,
+  .tab,
+  .podcast-tab,
+  .mode-tabs button,
+  .chip-toggle,
+  .segmented button {
+    position: relative;
+  }
+  .icon-btn::before,
+  .tab::before,
+  .podcast-tab::before,
+  .mode-tabs button::before,
+  .chip-toggle::before,
+  .segmented button::before {
+    content: '';
+    position: absolute;
+    inset-block: min(0px, calc((100% - 44px) / 2));
+    inset-inline: max(-6px, min(0px, calc((100% - 44px) / 2)));
+  }
+  /* Adjacent icon buttons keep their 44px zones from overlapping (6px each side). */
+  .icon-btn + .icon-btn {
+    margin-inline-start: 12px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Windows High Contrast / forced colors: selection and state cannot rely on
+   tinted backgrounds, so map them to system colors.
+--------------------------------------------------------------------------- */
+
+@media (forced-colors: active) {
+  /* Decorative water, bubbles and foam would sit behind text in system colors. */
+  sc-underwater-backdrop,
+  sc-transition-foam,
+  .bubble,
+  .heart-bubble,
+  .mote {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* Active tabs, segmented options and selected chips: solid Highlight pair. */
+  .mode-tabs button.is-active,
+  .podcast-tab.is-active,
+  .tab.is-active,
+  .segmented button.is-active,
+  .chip-toggle.is-active,
+  .btn.is-active,
+  .nav__item.is-active,
+  [role='tab'][aria-selected='true'],
+  [role='radio'][aria-checked='true'] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    background-image: none !important;
+    color: HighlightText !important;
+    border: 1px solid HighlightText !important;
+    box-shadow: none !important;
+  }
+
+  .nav__item.is-active sc-icon,
+  .mode-tabs button.is-active span,
+  .podcast-tab.is-active .podcast-tab__count {
+    color: HighlightText !important;
+    background: transparent !important;
+  }
+
+  .btn,
+  .icon-btn,
+  .chip-toggle,
+  .segmented button,
+  [role='tab'] {
+    border: 1px solid ButtonText;
+  }
+
+  .icon-btn {
+    border-color: transparent;
+  }
+
+  .icon-btn:hover:not(:disabled),
+  .btn:hover:not(:disabled) {
+    border-color: Highlight;
+  }
+
+  /* Sliders: native range keeps its own thumb; make the track and thumb explicit. */
+  input[type='range'] {
+    forced-color-adjust: none;
+    accent-color: Highlight;
+    background: transparent;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    background: ButtonText;
+    height: 4px;
+    border-radius: 2px;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    background: Highlight;
+    border: 2px solid ButtonText;
+  }
+  input[type='range']::-moz-range-track {
+    background: ButtonText;
+    height: 4px;
+  }
+  input[type='range']::-moz-range-thumb {
+    background: Highlight;
+    border: 2px solid ButtonText;
+  }
+
+  /* Progress bars: outlined track, Highlight fill. */
+  .import-progress__track,
+  .dl-progress,
+  .dls__bar,
+  .continue-card__progress,
+  [role='progressbar'] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .import-progress__fill,
+  .dl-progress__bar,
+  .dls__bar > *,
+  .continue-card__progress > * {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    background-image: none !important;
+  }
+
+  /* Surfaces keep a visible edge once their tinted fill is dropped. */
+  .toast,
+  .sc-dialog,
+  .context-menu,
+  .selection-bar,
+  .player,
+  .sidebar {
+    border: 1px solid CanvasText;
+  }
+
+  .search:focus-within {
+    outline: 3px solid Highlight;
+  }
+
+  .sleep__menu {
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+}
+
+/* Toasts can be swiped sideways to dismiss; vertical drags still scroll. */
+.toast {
+  touch-action: pan-y;
+}
+
+/* Settings: smaller, fainter bubbles so they do not compete with form text. */
+:root[data-view='settings'] sc-underwater-backdrop .motes {
+  opacity: 0.35;
+}
+:root[data-view='settings'] sc-underwater-backdrop .mote {
+  width: calc(var(--s, 4px) * 0.6);
+  height: calc(var(--s, 4px) * 0.6);
 }

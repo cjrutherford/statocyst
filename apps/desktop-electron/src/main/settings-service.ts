@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadQuality: 'original',
   podcastAllowLocalNetwork: false,
   podcastRefreshOnLaunch: true,
+  hapticFeedback: true,
 };
 
 const THEMES: readonly ThemePreference[] = ['system', 'dark', 'light'];
@@ -111,6 +112,10 @@ export class SettingsService {
         typeof input.podcastRefreshOnLaunch === 'boolean'
           ? input.podcastRefreshOnLaunch
           : DEFAULT_SETTINGS.podcastRefreshOnLaunch,
+      hapticFeedback:
+        typeof input.hapticFeedback === 'boolean'
+          ? input.hapticFeedback
+          : DEFAULT_SETTINGS.hapticFeedback,
     };
   }
 }

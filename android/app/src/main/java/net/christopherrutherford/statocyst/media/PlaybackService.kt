@@ -1084,11 +1084,17 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                .add(SessionCommand(CMD_SHUFFLE, android.os.Bundle.EMPTY))
-                .add(SessionCommand(CMD_REPEAT, android.os.Bundle.EMPTY))
-                .add(SessionCommand(CMD_FAVORITE, android.os.Bundle.EMPTY))
-                .build()
+            // Every controller connects (system UI, Bluetooth, Wear, Android Auto all need
+            // playback), but the custom commands mutate state, so only trusted controllers,
+            // this app, and the known car/system packages receive them.
+            val commandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            if (ControllerPolicy.mayBrowse(controller.packageName, packageName, controller.isTrusted, BrowseAccess.allowed(this@PlaybackService))) {
+                commandsBuilder
+                    .add(SessionCommand(CMD_SHUFFLE, android.os.Bundle.EMPTY))
+                    .add(SessionCommand(CMD_REPEAT, android.os.Bundle.EMPTY))
+                    .add(SessionCommand(CMD_FAVORITE, android.os.Bundle.EMPTY))
+            }
+            val commands = commandsBuilder.build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
                 .setMediaButtonPreferences(buttons())

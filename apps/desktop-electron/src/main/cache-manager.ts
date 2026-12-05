@@ -17,6 +17,8 @@ export interface CacheManagerOptions {
   resolveRemoteTrack: (sourceId: string) => Promise<{ serverUrl: string; token: string } | null>;
   /** Direct enclosure URLs for non-Jellyfin sources (podcasts). */
   resolveDirectMedia?: (track: StoredTrack) => Promise<{ url: string; headers?: Record<string, string> } | null>;
+  /** Fetch used for remote media; routes relay-host URLs through the pinned mTLS agent. */
+  fetchImpl?: typeof fetch;
 }
 
 function remoteAuthorization(identity: ClientIdentity, token: string): string {
@@ -178,7 +180,7 @@ export class CacheManager {
     const tmpPath = `${finalPath}.part`;
 
     try {
-      const response = await fetch(streamUrl, {
+      const response = await (this.options.fetchImpl ?? fetch)(streamUrl, {
         headers,
         redirect: 'manual',
       });

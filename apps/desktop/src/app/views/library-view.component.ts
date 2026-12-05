@@ -6,6 +6,7 @@ import {
   OnDestroy,
   afterRenderEffect,
   computed,
+  effect,
   HostListener,
   inject,
   signal,
@@ -14,6 +15,8 @@ import {
 import type { Track } from '@statocyst/contracts';
 import { ArtworkComponent } from '../components/artwork.component';
 import { SettingsStore } from '../core/settings.store';
+import { ShareStore } from '../core/share.store';
+import { DialogService } from '../core/dialog.service';
 import { IconComponent } from '../components/icon.component';
 import { JellyfinPanelComponent } from '../components/jellyfin-panel.component';
 import { LibraryStore } from '../core/library.store';
@@ -34,6 +37,7 @@ import {
   formatBytes,
   pluralize,
 } from '../core/format';
+import { isOnDeviceTrack } from './track-source';
 
 type SortKey = 'artist' | 'title' | 'album' | 'duration';
 type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album: string; artist: string };
@@ -161,7 +165,17 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         }
       }
 
-      @if (library.isEmpty()) {
+      @if (!library.loaded() || (library.importing() && library.tracks().length === 0)) {
+        <div class="skeleton" role="status" aria-live="polite" aria-label="Loading your library">
+          <span class="sr-only">Loading your library</span>
+          @for (row of skeletonRows; track row) {
+            <div class="skeleton__row" aria-hidden="true">
+              <span class="skeleton__art"></span>
+              <span class="skeleton__lines"><i></i><i></i></span>
+            </div>
+          }
+        </div>
+      } @else if (library.isEmpty()) {
         <div class="empty">
           <img src="branding/statocyst-icon.png" alt="" class="empty__mark" />
           <h2>Your library is silent</h2>
@@ -185,7 +199,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               <sc-icon name="folder" /> Choose a folder
             </button>
             @if (!isNative()) {
-              <button type="button" class="btn btn--quiet" (click)="library.importDemo()">
+              <button type="button" class="btn" (click)="library.importDemo()">
                 <sc-icon name="sparkles" /> Load demo library
               </button>
             }
@@ -198,6 +212,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         </div>
       } @else {
         <div class="browser" (touchstart)="onBrowseTouchStart($event)" (touchmove)="onBrowseTouchMove($event)" (touchend)="onBrowseTouchEnd($event)">
+          <div class="browser__bar">
           <div class="toolbar">
             <label class="search">
               <sc-icon name="search" />
@@ -205,15 +220,26 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               <input
                 id="library-search"
                 type="search"
-                placeholder="Search artists, albums or songs"
+                [placeholder]="narrow() ? 'Search' : 'Search library'"
                 [value]="search()"
                 (input)="onSearchInput($event)"
               />
             </label>
             @if (downloads.supported) {
               <button type="button" class="chip-toggle" [class.is-active]="offlineOnly()" [attr.aria-pressed]="offlineOnly()" (click)="offlineOnly.set(!offlineOnly())">
-                <sc-icon name="download" /> Offline
+                <sc-icon name="download" /> <span class="chip-label">Offline</span>
               </button>
+            }
+            @if (mode() === 'tracks' && !detail()) {
+              <label class="sort sort--inline">
+                <span class="sr-only">Sort tracks by</span>
+                <select [value]="sort()" (change)="onSortChange($event)">
+                  <option value="artist">Artist</option>
+                  <option value="title">Title</option>
+                  <option value="album">Album</option>
+                  <option value="duration">Duration</option>
+                </select>
+              </label>
             }
             @if (search().trim()) {
               <span class="result-count">{{ searchArtists().length }} artists · {{ searchAlbums().length }} albums · {{ filtered().length }} tracks</span>
@@ -256,6 +282,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               Artists
               <span>{{ artists().length }}</span>
             </button>
+          </div>
           </div>
 
           @if (mode() !== 'tracks' && search().trim() && !detail()) {
@@ -302,7 +329,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
             @if (selectMode()) {
               <span class="select-hint">Tap tracks to select · long-press to start</span>
             }
-            <label class="sort">
+            <label class="sort sort--row">
               <span>Sort</span>
               <select [value]="sort()" (change)="onSortChange($event)">
                 <option value="artist">Artist</option>
@@ -411,7 +438,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                             <i></i><i></i><i></i>
                           </span>
                         } @else {
-                          <span class="index">{{ (track.trackNo ?? startIndex() + index + 1) }}</span>
+                          <span class="index">{{ startIndex() + index + 1 }}</span>
                         }
                       </td>
                       <td>
@@ -583,8 +610,17 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               }
             </div>
           } @else if (mode() === 'albums') {
-            <div class="album-grid">
-              @for (album of library.albums(); track album.album + album.artist; let index = $index) {
+            @let aw = albumWindow();
+            <div
+              class="album-grid"
+              #browseGrid
+              [class.grid--virtual]="aw.virtual"
+              [style.padding-top.px]="aw.top"
+              [style.padding-bottom.px]="aw.bottom"
+              (focusin)="onGridFocusIn($event)"
+              (focusout)="onGridFocusOut()"
+            >
+              @for (album of aw.items; track album.album + album.artist; let index = $index) {
                   <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist)">
                   <span class="album-card__art">
                     <sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" />
@@ -596,8 +632,17 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               }
             </div>
           } @else {
-            <div class="artist-grid">
-              @for (artist of artists(); track artist.artist; let index = $index) {
+            @let rw = artistWindow();
+            <div
+              class="artist-grid"
+              #browseGrid
+              [class.grid--virtual]="rw.virtual"
+              [style.padding-top.px]="rw.top"
+              [style.padding-bottom.px]="rw.bottom"
+              (focusin)="onGridFocusIn($event)"
+              (focusout)="onGridFocusOut()"
+            >
+              @for (artist of rw.items; track artist.artist; let index = $index) {
                 <button type="button" class="artist-card" [style.--i]="index" (click)="openArtist(artist.artist)">
                   <span class="artist-card__avatar">
                     @if (artist.artwork) {
@@ -636,6 +681,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           <button type="button" role="menuitem" (click)="favorites.toggle(menu.track.id); closeContextMenu()">
             {{ favorites.isFavorite()(menu.track.id) ? 'Unfavorite' : 'Favorite' }}
           </button>
+          @if (shares.targetFor(menu.track)) {
+            <div class="context-sep" aria-hidden="true"></div>
+            <button type="button" role="menuitem" (click)="shareLink(menu.track); closeContextMenu()">Share link</button>
+          }
           @if (downloads.supported && menu.track.sourceId !== 'local') {
             <div class="context-sep" aria-hidden="true"></div>
             <button type="button" role="menuitem" (click)="toggleDownload(menu.track); closeContextMenu()">
@@ -650,7 +699,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               </button>
             }
           }
-          @if (menu.track.sourceId === 'local') {
+          @if (isOnDeviceTrack(menu.track)) {
             <div class="context-sep" aria-hidden="true"></div>
             <button type="button" role="menuitem" class="danger" (click)="remove(menu.track); closeContextMenu()">Remove from library</button>
           }
@@ -665,7 +714,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         display: grid;
         gap: clamp(16px, 2vw, 26px);
         padding: clamp(20px, 3vw, 38px);
-        max-width: 1480px;
+        max-width: var(--content-max, 1480px);
         margin: 0 auto;
         animation: rise 380ms ease both;
       }
@@ -875,6 +924,78 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         display: grid;
         gap: 14px;
       }
+      .browser__bar {
+        display: grid;
+        gap: 14px;
+      }
+      .skeleton {
+        display: grid;
+        gap: 10px;
+        padding: 12px;
+        border-radius: var(--radius);
+        border: 1px solid var(--line);
+        background: var(--surface-3);
+      }
+      .skeleton__row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 49px;
+      }
+      .skeleton__art,
+      .skeleton__lines i {
+        display: block;
+        border-radius: 8px;
+        background: linear-gradient(
+          100deg,
+          rgba(148, 197, 255, 0.08) 30%,
+          rgba(148, 197, 255, 0.2) 50%,
+          rgba(148, 197, 255, 0.08) 70%
+        );
+        background-size: 220% 100%;
+        animation: skeleton-shimmer 1.4s linear infinite;
+      }
+      .skeleton__art {
+        width: 40px;
+        height: 40px;
+        flex: none;
+      }
+      .skeleton__lines {
+        display: grid;
+        gap: 8px;
+        flex: 1;
+      }
+      .skeleton__lines i {
+        height: 10px;
+      }
+      .skeleton__lines i:first-child {
+        width: 55%;
+      }
+      .skeleton__lines i:last-child {
+        width: 32%;
+      }
+      @keyframes skeleton-shimmer {
+        from {
+          background-position: 110% 0;
+        }
+        to {
+          background-position: -110% 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .skeleton__art,
+        .skeleton__lines i {
+          animation: none;
+          background: rgba(148, 197, 255, 0.14);
+        }
+      }
+      :host-context([data-resolved-theme='light']) .skeleton__art,
+      :host-context([data-resolved-theme='light']) .skeleton__lines i {
+        background-color: rgba(16, 54, 92, 0.1);
+      }
+      .row-actions {
+        gap: 12px;
+      }
       .mode-tabs {
         display: flex;
         gap: 4px;
@@ -981,6 +1102,33 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         gap: 10px;
         flex-wrap: wrap;
       }
+      /* Tablet two-pane: album/artist summary stays in a left column, the tracks or albums
+         fill the right. Same markup, so the back stack and gestures are unchanged. */
+      @media (min-width: 721px) and (max-width: 1100px) {
+        .detail {
+          grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+          column-gap: clamp(20px, 3vw, 32px);
+          align-items: start;
+        }
+        .detail__back {
+          grid-column: 1 / -1;
+        }
+        .detail__head {
+          flex-direction: column;
+          align-items: stretch;
+          flex-wrap: nowrap;
+          position: sticky;
+          top: 12px;
+        }
+        .detail__cover,
+        .detail__avatar {
+          width: min(100%, 200px);
+        }
+        .detail__text {
+          min-width: 0;
+          flex: none;
+        }
+      }
       .detail-tracks {
         list-style: none;
         margin: 0;
@@ -1045,6 +1193,13 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
         gap: 16px;
+      }
+      .grid--virtual {
+        overflow-anchor: none;
+      }
+      .grid--virtual .album-card,
+      .grid--virtual .artist-card {
+        animation: none;
       }
       .search-results {
         display: grid;
@@ -1211,14 +1366,23 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         border: 1px solid var(--line);
         color: var(--muted);
       }
+      .search:focus-within {
+        border-color: var(--cyan);
+        box-shadow: 0 0 0 3px var(--focus);
+        color: var(--text);
+      }
       .search input {
         flex: 1;
+        min-width: 0;
         background: none;
         border: 0;
         outline: none;
         color: var(--text);
         font: inherit;
         font-size: 0.86rem;
+      }
+      .sort--inline {
+        display: none;
       }
       .sort {
         display: flex;
@@ -1313,7 +1477,11 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         color: var(--muted);
       }
       .col-format {
-        width: 70px;
+        width: 150px;
+        white-space: nowrap;
+      }
+      .col-format .format {
+        white-space: nowrap;
       }
       .col-actions {
         width: 168px;
@@ -1437,6 +1605,11 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         background: linear-gradient(120deg, var(--cyan), #7fd4ff);
         border-color: transparent;
         font-weight: 600;
+      }
+      :host-context([data-resolved-theme='light']) .chip-toggle.is-active {
+        /* Dark ink on the darker light-theme cyan is only ~3.6:1; white is 5.2:1. */
+        color: #fff;
+        background: var(--cyan);
       }
       .no-results {
         display: grid;
@@ -1639,8 +1812,12 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           transform: none;
         }
       }
+      @media (max-width: 900px) {
+        .col-album {
+          display: none;
+        }
+      }
       @media (max-width: 1100px) {
-        .col-album,
         .col-format {
           display: none;
         }
@@ -1651,9 +1828,145 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           opacity: 1;
         }
       }
+      @media (max-width: 420px) {
+        .chip-toggle .chip-label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip: rect(0 0 0 0);
+        }
+        .chip-toggle {
+          padding-left: 0;
+          padding-right: 0;
+          justify-content: center;
+        }
+      }
       @media (max-width: 760px) {
         .view {
-          padding: 18px 14px;
+          padding: 12px 14px 18px;
+          gap: 10px;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .view__head {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 6px;
+          align-items: start;
+        }
+        h1 {
+          font-size: 1.5rem;
+          margin: 0;
+        }
+        /* One horizontally scrolling action row instead of a wrapped stack of buttons. */
+        .actions {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          gap: 8px;
+          margin: 0 -14px;
+          padding: 2px 14px;
+          scrollbar-width: none;
+        }
+        .actions::-webkit-scrollbar {
+          display: none;
+        }
+        .actions .btn {
+          flex: none;
+          white-space: nowrap;
+        }
+      }
+      @media (max-width: 360px) {
+        /* Too narrow for a scrolling row with no cue: two wrapped rows, everything visible. */
+        .actions {
+          flex-wrap: wrap;
+          overflow-x: visible;
+          margin: 0;
+          padding: 0;
+        }
+        .actions .btn {
+          flex: 1 1 auto;
+          min-height: 44px;
+          justify-content: center;
+        }
+        /* Search sits above the filters instead of sharing one cramped row. */
+        .browser__bar .toolbar {
+          flex-wrap: wrap;
+        }
+        .browser__bar .toolbar .search {
+          flex: 1 1 100%;
+        }
+        .import-panel,
+        .import-progress {
+          padding: 4px 10px;
+          font-size: 0.78rem;
+          gap: 8px;
+        }
+        .import-progress__path,
+        .import-progress__track {
+          display: none;
+        }
+        /* Search and the Tracks/Albums/Artists switch stay reachable while the list scrolls. */
+        .browser__bar {
+          position: sticky;
+          top: 0;
+          z-index: 5;
+          gap: 6px;
+          margin: 0 -14px;
+          padding: 6px 14px;
+          background: var(--bg);
+          border-bottom: 1px solid var(--line);
+        }
+        .toolbar {
+          flex-wrap: nowrap;
+          gap: 8px;
+        }
+        .browser,
+        .browser__bar {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .browser {
+          gap: 4px;
+        }
+        /* Sort joins the sticky search row so the list starts right under the tabs. */
+        .sort--inline {
+          display: flex;
+          flex: none;
+        }
+        .sort--row {
+          display: none;
+        }
+        .sort--inline select {
+          max-width: 104px;
+        }
+        .search {
+          min-width: 0;
+          min-height: 44px;
+          padding: 0 12px;
+        }
+        .search input {
+          min-height: 44px;
+          height: 44px;
+        }
+        .result-count {
+          display: none;
+        }
+        .mode-tabs {
+          width: 100%;
+          padding: 2px;
+        }
+        .mode-tabs button {
+          flex: 1;
+          justify-content: center;
+          gap: 4px;
+          padding: 4px 6px;
+          font-size: 0.8rem;
+        }
+        .track-table thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip: rect(0 0 0 0);
         }
         .track-table th,
         .track-row td {
@@ -1672,6 +1985,12 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
   ],
 })
 export class LibraryViewComponent implements AfterViewInit, OnDestroy {
+  protected readonly isOnDeviceTrack = isOnDeviceTrack;
+  /** At phone widths of 360px and below the search placeholder is shortened. */
+  protected readonly narrow = signal(
+    typeof matchMedia === 'function' && matchMedia('(max-width: 360px)').matches,
+  );
+  protected readonly skeletonRows = [0, 1, 2, 3, 4, 5, 6, 7];
   private static readonly VIRTUAL_THRESHOLD = 200;
   private static readonly OVERSCAN = 10;
   /** Must match `.track-row` (comfortable / compact) in the component styles; used for spacer math. */
@@ -1693,18 +2012,32 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   private readonly scrollTop = signal(0);
   private readonly viewportHeight = signal(0);
   private readonly tbodyTop = signal(0);
+  private static readonly GRID_THRESHOLD = 60;
+  private static readonly GRID_INITIAL = 48;
+  private static readonly GRID_OVERSCAN_ROWS = 3;
+  private readonly browseGrid = viewChild<ElementRef<HTMLElement>>('browseGrid');
+  private readonly gridMetrics = signal<Record<string, { cols: number; rowH: number; top: number }>>({});
+  private readonly gridFocusIndex = signal(-1);
+  private gridObserver: ResizeObserver | null = null;
+  private observedGrid: HTMLElement | null = null;
   private readonly measureEffect = afterRenderEffect(() => {
     // Measure after the DOM has settled whenever the row set or view changes.
     this.filtered();
     this.mode();
     this.detail();
     this.syncTableObserver();
+    this.syncGridObserver();
     this.measureAfterPaint();
   });
 
   // The menu is position:fixed, but an animated ancestor makes it relative to (and clipped by)
   // the scroll area, hiding it behind the mini-player. Hosting it on <body> avoids that.
   ngAfterViewInit(): void {
+    if (typeof matchMedia === 'function') {
+      const query = matchMedia('(max-width: 360px)');
+      const onChange = (): void => this.narrow.set(query.matches);
+      query.addEventListener?.('change', onChange);
+    }
     document.body.appendChild(this.contextLayer().nativeElement);
     document.addEventListener('click', this.onBrowseSwipeClick, true);
     document.addEventListener('touchstart', this.clearBrowseSwipeClick, true);
@@ -1733,6 +2066,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     if (this.browseSwipeClickTimeout !== null) window.clearTimeout(this.browseSwipeClickTimeout);
     this.resizeObserver?.disconnect();
     this.tbodyObserver?.disconnect();
+    this.gridObserver?.disconnect();
     this.contextLayer().nativeElement.remove();
   }
 
@@ -1775,12 +2109,94 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
 
   private measure(): void {
     const parent = this.scrollParent;
+    this.measureGrid();
     const tbody = this.tbody()?.nativeElement;
     if (!parent || !tbody) return;
     const parentRect = parent.getBoundingClientRect();
     const tbodyRect = tbody.getBoundingClientRect();
     this.viewportHeight.set(parent.clientHeight);
     this.tbodyTop.set(tbodyRect.top - parentRect.top + parent.scrollTop);
+  }
+
+  private syncGridObserver(): void {
+    const grid = this.browseGrid()?.nativeElement ?? null;
+    if (grid === this.observedGrid) return;
+    this.gridObserver?.disconnect();
+    this.observedGrid = grid;
+    if (grid && typeof ResizeObserver !== 'undefined') {
+      this.gridObserver ??= new ResizeObserver(() => this.measureGrid());
+      this.gridObserver.observe(grid);
+    }
+  }
+
+  /** Reads column count, row pitch and offset of the Albums/Artists grid. */
+  private measureGrid(): void {
+    const parent = this.scrollParent;
+    const grid = this.browseGrid()?.nativeElement;
+    const card = grid?.firstElementChild as HTMLElement | null | undefined;
+    if (!parent || !grid || !card) return;
+    const style = getComputedStyle(grid);
+    const cols = Math.max(1, style.gridTemplateColumns.split(' ').filter(Boolean).length);
+    const gap = parseFloat(style.rowGap) || 0;
+    const rowH = card.offsetHeight + gap;
+    if (rowH <= gap) return;
+    const top = Math.round(grid.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop);
+    const kind = this.mode();
+    const prev = this.gridMetrics()[kind];
+    if (prev && prev.cols === cols && Math.abs(prev.rowH - rowH) < 0.5 && Math.abs(prev.top - top) < 1) return;
+    this.gridMetrics.update((m) => ({ ...m, [kind]: { cols, rowH, top } }));
+  }
+
+  private windowGrid<T>(items: readonly T[]): { items: readonly T[]; virtual: boolean; top: number; bottom: number } {
+    const total = items.length;
+    const metrics = this.gridMetrics()[this.mode()];
+    if (total <= LibraryViewComponent.GRID_THRESHOLD) return { items, virtual: false, top: 0, bottom: 0 };
+    // Until the first card has been measured, render a small probe batch.
+    if (!metrics) return { items: items.slice(0, LibraryViewComponent.GRID_INITIAL), virtual: true, top: 0, bottom: 0 };
+    const { cols, rowH, top } = metrics;
+    const rows = Math.ceil(total / cols);
+    const overscan = LibraryViewComponent.GRID_OVERSCAN_ROWS;
+    const visibleRows = Math.ceil(this.viewportHeight() / rowH) + 1;
+    let startRow = Math.max(0, Math.floor((this.scrollTop() - top) / rowH) - overscan);
+    let endRow = Math.min(rows, startRow + visibleRows + overscan * 2);
+    // A focused card must never be recycled away.
+    const focused = this.gridFocusIndex();
+    if (focused >= 0 && focused < total) {
+      const focusRow = Math.floor(focused / cols);
+      startRow = Math.min(startRow, focusRow);
+      endRow = Math.max(endRow, focusRow + 1);
+    }
+    startRow = Math.min(startRow, Math.max(0, rows - 1));
+    return {
+      items: items.slice(startRow * cols, endRow * cols),
+      virtual: true,
+      top: startRow * rowH,
+      bottom: (rows - endRow) * rowH,
+    };
+  }
+
+  protected readonly albumWindow = computed(() => this.windowGrid(this.library.albums()));
+  protected readonly artistWindow = computed(() => this.windowGrid(this.artists()));
+
+  protected onGridFocusIn(event: FocusEvent): void {
+    const grid = event.currentTarget as HTMLElement;
+    const card = (event.target as HTMLElement).closest('.album-card, .artist-card');
+    const index = card ? Array.prototype.indexOf.call(grid.children, card) : -1;
+    if (index < 0) return;
+    const start = this.gridStartIndex(grid);
+    this.gridFocusIndex.set(start + index);
+  }
+
+  protected onGridFocusOut(): void {
+    this.gridFocusIndex.set(-1);
+  }
+
+  /** Absolute index of the first rendered card, derived from the top spacer. */
+  private gridStartIndex(grid: HTMLElement): number {
+    const metrics = this.gridMetrics()[this.mode()];
+    if (!metrics) return 0;
+    const padTop = parseFloat(getComputedStyle(grid).paddingTop) || 0;
+    return Math.round(padTop / metrics.rowH) * metrics.cols;
   }
 
   private resetScroll(): void {
@@ -1797,6 +2213,13 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     this.closeContextMenu();
   }
   protected readonly library = inject(LibraryStore);
+  /** A clean import summary is only a confirmation; clear it once it has been seen. */
+  private readonly autoDismissImport = effect((onCleanup) => {
+    const summary = this.library.lastImport();
+    if (!summary || summary.rejected.length > 0) return;
+    const timer = window.setTimeout(() => this.library.clearLastImport(), 6000);
+    onCleanup(() => window.clearTimeout(timer));
+  });
   private readonly settingsStore = inject(SettingsStore);
   private readonly rowHeight = computed(() =>
     this.settingsStore.settings().density === 'compact'
@@ -1808,7 +2231,9 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   protected readonly playlists = inject(PlaylistsStore);
   protected readonly playback = inject(PlaybackStore);
   protected readonly radio = inject(RadioStore);
+  protected readonly shares = inject(ShareStore);
   protected readonly toasts = inject(ToastStore);
+  private readonly dialogs = inject(DialogService);
   protected readonly isNative = isNativePlatform;
   protected readonly formatDuration = formatDuration;
   protected readonly formatLabel = formatLabel;
@@ -1969,7 +2394,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   });
 
   protected readonly searchArtists = computed(() => {
-    const tracks = this.library.tracks().filter((track) => !this.offlineOnly() || this.downloads.isDownloaded()(track.id) || track.sourceId === 'local');
+    const tracks = this.library.tracks().filter((track) => !this.offlineOnly() || this.downloads.isDownloaded()(track.id) || isOnDeviceTrack(track));
     const grouped = new Map<string, Track[]>();
     for (const track of tracks) {
       const identity = track.albumArtist ?? track.artist;
@@ -2036,7 +2461,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     const bytes = tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0);
     const size = bytes > 0 ? ` · ${formatBytes(bytes)}` : '';
     const isDownloaded = this.downloads.isDownloaded();
-    const offline = tracks.filter((t) => t.sourceId === 'local' || isDownloaded(t.id)).length;
+    const offline = tracks.filter((t) => isOnDeviceTrack(t) || isDownloaded(t.id)).length;
     const coverage = tracks.length > 0 ? ` · ${offline} of ${tracks.length} offline` : '';
     const base = `${tracks.length} track${tracks.length === 1 ? '' : 's'} · ${minutes} min${size}${coverage}`;
     if (d?.kind === 'artist') {
@@ -2167,14 +2592,27 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
       return next;
     });
     const generation = ++this.navigationGeneration;
+    // Seed the window with the saved offset so a virtualized grid renders full-height spacers
+    // before the scroll position is restored (otherwise the restore is clamped).
+    if (previous) this.scrollTop.set(previous.scrollTop);
     this.mode.set(previous?.mode ?? this.mode());
     this.detail.set(previous?.detail ?? null);
     setTimeout(() => {
       if (!isCurrentNavigation('library', generation, this.navigationGeneration, this.navigation.view())) return;
-      if (this.scrollParent && previous) this.scrollParent.scrollTop = previous.scrollTop;
+      if (this.scrollParent && previous) this.restoreScroll(previous.scrollTop, generation);
       this.measure();
     });
     return true;
+  }
+
+  /** Re-applies a scroll offset until layout is tall enough to honour it (virtual grids render late). */
+  private restoreScroll(target: number, generation: number, attempt = 0): void {
+    const parent = this.scrollParent;
+    if (!parent || generation !== this.navigationGeneration) return;
+    parent.scrollTop = target;
+    if (Math.abs(parent.scrollTop - target) > 1 && attempt < 12) {
+      requestAnimationFrame(() => this.restoreScroll(target, generation, attempt + 1));
+    }
   }
 
   private pushDetailOrigin(): void {
@@ -2239,15 +2677,21 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     void this.playback.enqueue([track.id]);
   }
 
-  protected remove(track: Track): void {
+  protected async remove(track: Track): Promise<void> {
     // Imported Android tracks are a copy Statocyst owns, so removing one frees
     // the storage it occupies. Desktop imports point at the original file and
     // only drop the index entry.
     const message =
-      this.isNative() && track.sourceId === 'local'
+      this.isNative() && isOnDeviceTrack(track)
         ? `Remove “${track.title}” from the device? The imported copy is deleted.`
         : `Remove “${track.title}” from the library? The audio file itself is not deleted.`;
-    if (window.confirm(message)) void this.library.removeTrack(track);
+    const ok = await this.dialogs.confirm({
+      title: 'Remove track?',
+      message,
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (ok) void this.library.removeTrack(track);
   }
 
   /**
@@ -2314,11 +2758,17 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     const x = Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin));
     const y = Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin));
     this.contextMenu.set({ x, y, track, queue });
+    // The "Share link" item needs relay status and the server list; both load once and the menu updates.
+    void this.shares.ensureLoaded();
     // `role="menu"` promises keyboard operation; put the user inside it.
     queueMicrotask(() => {
       const first = document.querySelector<HTMLButtonElement>('.context-menu button:not(.context-close)');
       first?.focus({ preventScroll: true });
     });
+  }
+
+  protected shareLink(track: Track): void {
+    void this.shares.share(track);
   }
 
   protected closeContextMenu(): void {
@@ -2380,18 +2830,29 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     this.clearSelectionAndExit();
   }
 
-  protected saveSelectionAsPlaylist(): void {
+  protected async saveSelectionAsPlaylist(): Promise<void> {
     const ids = [...this.selected()];
-    const name = window.prompt('Name this playlist', `Selection (${ids.length})`);
-    if (!name) return;
+    const name = await this.dialogs.prompt({
+      title: 'Save selection as playlist',
+      label: 'Playlist name',
+      value: `Selection (${ids.length})`,
+    });
+    if (!name?.trim()) return;
     this.playlists.create(name, ids);
     this.toasts?.success('Playlist saved', name);
     this.clearSelectionAndExit();
   }
 
-  protected toggleDownload(track: Track): void {
+  protected async toggleDownload(track: Track): Promise<void> {
     if (this.downloads.isDownloaded()(track.id)) {
-      if (window.confirm(`Remove the downloaded copy of “${track.title}”?`)) {
+      if (
+        await this.dialogs.confirm({
+          title: 'Remove downloaded copy?',
+          message: `“${track.title}” will no longer be available offline.`,
+          confirmLabel: 'Remove',
+          danger: true,
+        })
+      ) {
         void this.downloads.remove(track.id, track.title);
       }
     } else {

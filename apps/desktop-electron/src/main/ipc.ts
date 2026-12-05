@@ -12,6 +12,7 @@ import type {
   PodcastFeedPatch,
   PodcastImportSummary,
   Result,
+  TrackLyrics,
   Settings,
   SupportBundleResult,
 } from '@statocyst/contracts';
@@ -28,6 +29,8 @@ import type { PlaybackService } from './playback-service';
 import type { SettingsService } from './settings-service';
 import type { JellyfinService } from './jellyfin-service';
 import type { PodcastService } from './podcast-service';
+import type { RelayService } from './relay/service';
+import type { ShareClient } from './relay/shares';
 
 export interface IpcContext {
   getWindow: () => BrowserWindow | null;
@@ -40,12 +43,16 @@ export interface IpcContext {
   playback: PlaybackService;
   settings: SettingsService;
   jellyfin: JellyfinService;
+  relay: RelayService;
+  shares: ShareClient;
   podcast: PodcastService;
   downloads: DownloadService;
   cache: CacheManager;
   logger: Logger;
   version: string;
   packaged: boolean;
+  /** The renderer attached its deep-link listener; deliver any link that arrived during startup. */
+  onDeepLinkReady: () => void;
 }
 
 function emptySummary(cancelled: boolean): ImportSummary {
@@ -245,6 +252,10 @@ export function registerIpc(context: IpcContext): void {
     },
   );
 
+  handle(CHANNELS.appDeepLinkReady, () => {
+    context.onDeepLinkReady();
+  });
+
   handle(CHANNELS.appQuit, () => {
     app.quit();
   });
@@ -313,6 +324,20 @@ export function registerIpc(context: IpcContext): void {
     },
   );
 
+  handle(
+    CHANNELS.libraryGetLyrics,
+    async (trackId: unknown): Promise<Result<TrackLyrics | null>> => {
+      if (typeof trackId !== 'string' || trackId.length === 0 || trackId.length > 256) {
+        return fail('INVALID_ARGUMENT', 'trackId must be a non-empty string');
+      }
+      try {
+        return ok(await context.library.getLyrics(trackId));
+      } catch {
+        return ok(null);
+      }
+    },
+  );
+
   handle(CHANNELS.playbackGetSnapshot, (playbackContext: unknown) =>
     context.playback.getSnapshot(isPlaybackContext(playbackContext) ? playbackContext : 'music'),
   );
@@ -375,6 +400,30 @@ export function registerIpc(context: IpcContext): void {
   handle(CHANNELS.jellyfinQuickConnectLogin, (args: unknown) => {
     const input = (args ?? {}) as { url?: unknown; secret?: unknown };
     return context.jellyfin.loginWithQuickConnect(String(input.url ?? ''), String(input.secret ?? ''));
+  });
+
+  handle(CHANNELS.relayPair, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    const { host, code, deviceName } = input;
+    if (typeof host !== 'string' || typeof code !== 'string' || typeof deviceName !== 'string') {
+      return { ok: false, error: { code: 'invalid_input', message: 'Host, code and device name must be text.' } };
+    }
+    return context.relay.pair(host, code, deviceName);
+  });
+  handle(CHANNELS.relayStatus, () => context.relay.status());
+  handle(CHANNELS.relayUnpair, () => context.relay.unpair());
+  handle(CHANNELS.relayShareCreate, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.createShare(input["serverId"], input["itemId"], input["expiresInHours"], input["mode"]);
+  });
+  handle(CHANNELS.relayShareList, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.listShares(input["serverId"], input["mode"]);
+  });
+  handle(CHANNELS.relayShareDirectInfo, (args: unknown) => context.shares.directShareInfo(((args ?? {}) as Record<string, unknown>)["serverId"]));
+  handle(CHANNELS.relayShareDelete, (args: unknown) => {
+    const input = (args ?? {}) as Record<string, unknown>;
+    return context.shares.deleteShare(input["serverId"], input["id"], input["mode"]);
   });
 
   handle(CHANNELS.jellyfinEncryptionAvailable, () => context.jellyfin.encryptionAvailable());
@@ -449,6 +498,18 @@ export function registerIpc(context: IpcContext): void {
 
   handle(CHANNELS.podcastGetEpisode, (episodeId: unknown) =>
     context.podcast.getEpisode(typeof episodeId === 'string' ? episodeId : ''),
+  );
+
+  handle(CHANNELS.podcastGetChapters, (episodeId: unknown) =>
+    typeof episodeId === 'string' && episodeId.length > 0 && episodeId.length < 512
+      ? context.podcast.getChapters(episodeId)
+      : Promise.resolve(fail('INVALID_ARGUMENT', 'episodeId is required')),
+  );
+
+  handle(CHANNELS.podcastGetTranscript, (episodeId: unknown) =>
+    typeof episodeId === 'string' && episodeId.length > 0 && episodeId.length < 512
+      ? context.podcast.getTranscript(episodeId)
+      : Promise.resolve(fail('INVALID_ARGUMENT', 'episodeId is required')),
   );
 
   handle(CHANNELS.podcastSetPlayed, (args: unknown) => {

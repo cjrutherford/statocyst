@@ -1,7 +1,22 @@
-import { ChangeDetectionStrategy, Component, inject, output } from '@angular/core';
+import {
+  afterEveryRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  OnDestroy,
+  AfterViewInit,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { PlaybackStore } from '../core/playback.store';
+import { DialogService } from '../core/dialog.service';
 import { formatDuration, formatLongDuration, pluralize } from '../core/format';
 
 @Component({
@@ -60,7 +75,9 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         }
       </div>
 
-      @if (playback.queue().entries.length === 0) {
+      @if (!active()) {
+        <!-- Hidden views stay mounted; render no rows until the queue is the active destination. -->
+      } @else if (playback.queue().entries.length === 0) {
         <div class="empty">
           <sc-icon name="queue" />
           <h2>The queue is empty</h2>
@@ -70,8 +87,16 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
           </button>
         </div>
       } @else {
-        <ol class="queue" aria-label="Playback queue">
-          @for (entry of playback.queue().entries; track entry.entryId; let index = $index) {
+        <ol
+          #list
+          class="queue"
+          aria-label="Playback queue"
+          [style.padding-top.px]="win().top"
+          [style.padding-bottom.px]="win().bottom"
+          (focusin)="onFocusIn($event)"
+          (focusout)="focusIndex.set(-1)"
+        >
+          @for (entry of win().items; track entry.entryId; let index = $index) {
             <li
               class="queue__item"
               [class.is-current]="playback.queue().currentEntryId === entry.entryId"
@@ -85,7 +110,7 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                     <i></i><i></i><i></i>
                   </span>
                 } @else {
-                  {{ index + 1 }}
+                  {{ win().start + index + 1 }}
                 }
               </span>
 
@@ -108,20 +133,20 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                 <button
                   type="button"
                   class="icon-btn"
-                  [disabled]="index === 0"
+                  [disabled]="win().start + index === 0"
                   [attr.aria-label]="'Move ' + entry.track.title + ' up'"
                   title="Move up"
-                  (click)="move(entry.entryId, index, -1)"
+                  (click)="move(entry.entryId, win().start + index, -1)"
                 >
                   <sc-icon name="up" />
                 </button>
                 <button
                   type="button"
                   class="icon-btn"
-                  [disabled]="index === playback.queue().entries.length - 1"
+                  [disabled]="win().start + index === playback.queue().entries.length - 1"
                   [attr.aria-label]="'Move ' + entry.track.title + ' down'"
                   title="Move down"
-                  (click)="move(entry.entryId, index, 1)"
+                  (click)="move(entry.entryId, win().start + index, 1)"
                 >
                   <sc-icon name="down" />
                 </button>
@@ -354,8 +379,108 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
     `,
   ],
 })
-export class QueueViewComponent {
+export class QueueViewComponent implements AfterViewInit, OnDestroy {
+  private static readonly THRESHOLD = 60;
+  private static readonly OVERSCAN = 8;
+  private static readonly PROBE = 30;
+
+  /** False while another destination is shown; the rows are then not rendered at all. */
+  readonly active = input(true);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly list = viewChild<ElementRef<HTMLOListElement>>('list');
+  private scrollParent: HTMLElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private frame = 0;
+  private readonly scrollTop = signal(0);
+  private readonly viewportHeight = signal(800);
+  private readonly metrics = signal<{ rowH: number; top: number } | null>(null);
+  protected readonly focusIndex = signal(-1);
+
+  protected readonly win = computed(() => {
+    const entries = this.playback.queue().entries;
+    const total = entries.length;
+    if (total <= QueueViewComponent.THRESHOLD) return { items: entries, start: 0, top: 0, bottom: 0 };
+    const m = this.metrics();
+    if (!m) return { items: entries.slice(0, QueueViewComponent.PROBE), start: 0, top: 0, bottom: 0 };
+    const over = QueueViewComponent.OVERSCAN;
+    let start = Math.max(0, Math.floor((this.scrollTop() - m.top) / m.rowH) - over);
+    let end = Math.min(total, start + Math.ceil(this.viewportHeight() / m.rowH) + over * 2);
+    // A focused row must never be recycled away.
+    const f = this.focusIndex();
+    if (f >= 0 && f < total) {
+      start = Math.min(start, f);
+      end = Math.max(end, f + 1);
+    }
+    start = Math.min(start, total - 1);
+    return {
+      items: entries.slice(start, end),
+      start,
+      top: start * m.rowH,
+      bottom: (total - end) * m.rowH,
+    };
+  });
+
+  constructor() {
+    effect(() => {
+      // Metrics belong to a rendered list; drop them whenever the list goes away.
+      if (!this.active()) this.metrics.set(null);
+    });
+    afterEveryRender(() => this.measure());
+  }
+
+  ngAfterViewInit(): void {
+    this.scrollParent = this.host.nativeElement.closest('#main-content, .main') as HTMLElement | null;
+    const parent = this.scrollParent;
+    if (!parent) return;
+    parent.addEventListener('scroll', this.onScroll, { passive: true });
+    this.viewportHeight.set(parent.clientHeight);
+    this.scrollTop.set(parent.scrollTop);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.viewportHeight.set(parent.clientHeight);
+        this.measure();
+      });
+      this.resizeObserver.observe(parent);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.scrollParent?.removeEventListener('scroll', this.onScroll);
+    this.resizeObserver?.disconnect();
+  }
+
+  private readonly onScroll = (): void => {
+    if (this.frame || !this.active()) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.scrollTop.set(this.scrollParent?.scrollTop ?? 0);
+    });
+  };
+
+  private measure(): void {
+    const parent = this.scrollParent;
+    const list = this.list()?.nativeElement;
+    const row = list?.firstElementChild as HTMLElement | null | undefined;
+    if (!parent || !list || !row) return;
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const rowH = row.offsetHeight + gap;
+    if (rowH <= gap) return;
+    const top = Math.round(list.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop);
+    const prev = this.metrics();
+    if (prev && Math.abs(prev.rowH - rowH) < 0.5 && Math.abs(prev.top - top) < 1) return;
+    this.metrics.set({ rowH, top });
+  }
+
+  protected onFocusIn(event: FocusEvent): void {
+    const li = (event.target as HTMLElement).closest('li');
+    const list = this.list()?.nativeElement;
+    if (!li || !list) return;
+    this.focusIndex.set(this.win().start + Array.prototype.indexOf.call(list.children, li));
+  }
+
   protected readonly playback = inject(PlaybackStore);
+  private readonly dialogs = inject(DialogService);
   protected readonly formatDuration = formatDuration;
   protected readonly formatLongDuration = formatLongDuration;
   protected readonly pluralize = pluralize;
@@ -369,9 +494,16 @@ export class QueueViewComponent {
     void this.playback.moveEntry(entryId, target);
   }
 
-  protected clear(): void {
+  protected async clear(): Promise<void> {
     if (this.playback.queue().entries.length === 0) return;
-    if (window.confirm('Clear the entire queue? Playback will stop.')) {
+    if (
+      await this.dialogs.confirm({
+        title: 'Clear the queue?',
+        message: 'Playback will stop.',
+        confirmLabel: 'Clear queue',
+        danger: true,
+      })
+    ) {
       void this.playback.clearQueue();
     }
   }

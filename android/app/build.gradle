@@ -19,6 +19,23 @@ def hasReleaseSigning = releaseStoreFile != null &&
         signingValue('keyAlias', 'STATOCYST_KEY_ALIAS') != null &&
         signingValue('keyPassword', 'STATOCYST_KEY_PASSWORD') != null
 
+// A half-configured key must never silently yield an unsigned release. Fully absent config is
+// fine (CI builds unsigned); partially present config fails any requested release build.
+def signingParts = [
+    releaseStoreFile,
+    signingValue('storePassword', 'STATOCYST_STORE_PASSWORD'),
+    signingValue('keyAlias', 'STATOCYST_KEY_ALIAS'),
+    signingValue('keyPassword', 'STATOCYST_KEY_PASSWORD'),
+]
+def releaseRequested = gradle.startParameter.taskNames.any {
+    def t = it.toLowerCase()
+    t.contains('release') && (t.contains('assemble') || t.contains('bundle') || t.contains('package') || t.contains('publish'))
+}
+if (releaseRequested && !hasReleaseSigning && signingParts.any { it != null }) {
+    throw new GradleException('Partial release signing configuration: set all of storeFile/storePassword/keyAlias/keyPassword ' +
+        '(keystore.properties or STATOCYST_STORE_FILE/STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD) or none.')
+}
+
 android {
     namespace = "net.christopherrutherford.statocyst"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -26,8 +43,8 @@ android {
         applicationId "com.hopefulaspirationsindustries.statocyst"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 59
-        versionName "2.3.3"
+        versionCode 61
+        versionName "2.3.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -111,6 +128,9 @@ dependencies {
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20240303"
+    // Reference X25519 for cross-checking the constant-time ladder in unit tests only.
+    testImplementation "org.bouncycastle:bcprov-jdk18on:1.79"
+    testImplementation "org.bouncycastle:bcpkix-jdk18on:1.79"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
@@ -120,6 +140,8 @@ dependencies {
     implementation "androidx.media3:media3-session:$media3Version"
     implementation "androidx.media3:media3-common:$media3Version"
     implementation "androidx.media3:media3-datasource:$media3Version"
+    // Relay playback: OkHttp lets the pinned mTLS socket factory serve relay-host media requests.
+    implementation "androidx.media3:media3-datasource-okhttp:$media3Version"
     // Download-time compression presets (audio-only/480p/720p). No playback use.
     implementation "androidx.media3:media3-transformer:$media3Version"
 
@@ -130,6 +152,10 @@ dependencies {
 
     // Coroutines
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion"
+
+    // Statocyst Relay pairing on Android 8-10 (API 24-30): the platform lacks TLS 1.3 and/or the RFC 9266 exporter there.
+    // The provider is instantiated for the pairing socket only and never installed globally.
+    implementation "org.conscrypt:conscrypt-android:2.5.3"
 
     // Encrypted SharedPreferences
     implementation "androidx.security:security-crypto:$securityCryptoVersion"

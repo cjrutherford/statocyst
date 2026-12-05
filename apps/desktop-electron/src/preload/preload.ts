@@ -19,8 +19,15 @@ import {
   type JellyfinQuickConnectInit,
   type JellyfinResult,
   type JellyfinServerView,
+  type RelayResult,
+  type RelayStatus,
+  type DirectShareInfo,
+  type ShareLink,
+  type ShareMode,
+  type ShareSummary,
   type JellyfinSyncSummary,
   type LibraryStats,
+  type TrackLyrics,
   type PlaybackCommand,
   type PlaybackEvent,
   type PodcastDownloadVariant,
@@ -31,7 +38,9 @@ import {
   type Settings,
   type StatocystBridge,
   type Track,
+  type TrackDeepLink,
   type PodcastChangeEvent,
+  type PodcastChapter,
   type PodcastDirectoryStatus,
   type PodcastDiscovery,
   type PodcastEpisode,
@@ -40,6 +49,7 @@ import {
   type PodcastImportSummary,
   type PodcastRefreshSummary,
   type PodcastSearchResult,
+  type PodcastTranscript,
 } from '@statocyst/contracts';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -66,6 +76,11 @@ const bridge: StatocystBridge = {
     quit: () => {
       void ipcRenderer.invoke(CHANNELS.appQuit);
     },
+    onDeepLink: (listener: (link: TrackDeepLink) => void) => {
+      const unsubscribe = subscribe<TrackDeepLink>(CHANNELS.appDeepLink, listener);
+      void ipcRenderer.invoke(CHANNELS.appDeepLinkReady);
+      return unsubscribe;
+    },
   },
   library: {
     pickFiles: () => ipcRenderer.invoke(CHANNELS.libraryPickFiles) as Promise<ImportSummary>,
@@ -82,6 +97,10 @@ const bridge: StatocystBridge = {
     removeTrack: (trackId: string) =>
       ipcRenderer.invoke(CHANNELS.libraryRemove, trackId) as Promise<
         Result<{ removed: boolean }>
+      >,
+    getLyrics: (trackId: string) =>
+      ipcRenderer.invoke(CHANNELS.libraryGetLyrics, trackId) as Promise<
+        Result<TrackLyrics | null>
       >,
     onImportProgress: (listener: (progress: ImportProgress) => void) =>
       subscribe<ImportProgress>(CHANNELS.libraryImportProgress, listener),
@@ -148,6 +167,20 @@ const bridge: StatocystBridge = {
     encryptionAvailable: () =>
       ipcRenderer.invoke(CHANNELS.jellyfinEncryptionAvailable) as Promise<boolean>,
   },
+  relay: {
+    pair: (host: string, code: string, deviceName: string) =>
+      ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
+    status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
+    unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
+    createShare: (serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareCreate, { serverId, itemId, expiresInHours, mode }) as Promise<RelayResult<ShareLink>>,
+    listShares: (serverId: string, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareList, { serverId, mode }) as Promise<RelayResult<ShareSummary[]>>,
+    deleteShare: (serverId: string, id: string, mode?: ShareMode) =>
+      ipcRenderer.invoke(CHANNELS.relayShareDelete, { serverId, id, mode }) as Promise<RelayResult<null>>,
+    directShareInfo: (serverId: string) =>
+      ipcRenderer.invoke(CHANNELS.relayShareDirectInfo, { serverId }) as Promise<RelayResult<DirectShareInfo>>,
+  },
   podcast: {
     listFeeds: () =>
       ipcRenderer.invoke(CHANNELS.podcastListFeeds) as Promise<PodcastFeed[]>,
@@ -175,6 +208,14 @@ const bridge: StatocystBridge = {
       >,
     getEpisode: (episodeId: string) =>
       ipcRenderer.invoke(CHANNELS.podcastGetEpisode, episodeId) as Promise<PodcastEpisode | null>,
+    getChapters: (episodeId: string) =>
+      ipcRenderer.invoke(CHANNELS.podcastGetChapters, episodeId) as Promise<
+        Result<PodcastChapter[]>
+      >,
+    getTranscript: (episodeId: string) =>
+      ipcRenderer.invoke(CHANNELS.podcastGetTranscript, episodeId) as Promise<
+        Result<PodcastTranscript | null>
+      >,
     setPlayed: (episodeId: string, played: boolean) =>
       ipcRenderer.invoke(CHANNELS.podcastSetPlayed, { episodeId, played }) as Promise<
         Result<PodcastEpisode>

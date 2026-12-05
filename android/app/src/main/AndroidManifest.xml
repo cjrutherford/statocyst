@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.WIFI_LOCK" />
 
     <application
+        android:name=".StatocystApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -34,6 +35,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- statocyst://track/<itemId>?host=<relayHost>; validated in the web layer (libs/contracts deep-link.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="statocyst" android:host="track" />
             </intent-filter>
 
         </activity>

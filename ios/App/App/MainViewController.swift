@@ -17,6 +17,7 @@ class MainViewController: CAPBridgeViewController {
         super.capacitorDidLoad()
         LocalMediaServer.start()
         bridge?.registerPluginInstance(StatocystPlugin())
+        bridge?.registerPluginInstance(StatocystRelayPlugin())
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {

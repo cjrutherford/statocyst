@@ -20,6 +20,12 @@ class PodcastTransport(
     private val timeoutMs: Int = 30_000,
     private val maxBytes: Int = 15 * 1024 * 1024,
 ) {
+    companion object {
+        const val SIDE_TIMEOUT_MS = 15_000
+        const val SIDE_CHAPTERS_MAX_BYTES = 1024 * 1024
+        const val SIDE_TRANSCRIPT_MAX_BYTES = 5 * 1024 * 1024
+    }
+
     fun fetchText(
         rawUrl: String,
         allowLocalNetwork: Boolean,
@@ -87,6 +93,33 @@ class PodcastTransport(
             }
         }
         throw IllegalStateException("The feed redirected too many times")
+    }
+
+    /**
+     * Fetches a publisher side document (chapters JSON, transcript). Every hop is
+     * revalidated, the body is capped at [limit] bytes and the request times out
+     * after 15 seconds. The caller parses it in the shared TS core.
+     */
+    fun fetchSideDocument(rawUrl: String, allowLocalNetwork: Boolean, limit: Int): PodcastFetchResult {
+        val connection = PodcastUrls.open(rawUrl, allowLocalNetwork, 0, userAgent, SIDE_TIMEOUT_MS)
+        connection.connectTimeout = SIDE_TIMEOUT_MS
+        return try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw IllegalStateException("The source returned HTTP $status")
+            val declared = connection.contentLengthLong
+            if (declared > limit) throw IllegalStateException("The response is larger than $limit bytes")
+            val body = readLimited(connection.inputStream, limit)
+            PodcastFetchResult(
+                status = status,
+                finalUrl = connection.url.toString(),
+                body = body.toString(Charsets.UTF_8),
+                contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase(),
+                etag = null,
+                lastModified = null,
+            )
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun fetchImage(rawUrl: String, allowLocalNetwork: Boolean, maxBytes: Int = 8 * 1024 * 1024): ByteArray? {

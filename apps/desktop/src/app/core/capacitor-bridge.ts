@@ -24,6 +24,12 @@ import type {
   PlaybackEvent,
   PlaybackSnapshot,
   QueueEntryView,
+  RelayBridge,
+  RelayResult,
+  RelayStatus,
+  ShareLink,
+  ShareSummary,
+  DirectShareInfo,
   QueueSnapshot,
   Result,
   Settings,
@@ -84,6 +90,13 @@ interface NativePlayerState {
   videoAvailable?: boolean;
 }
 
+interface NativeSessionInfo {
+  serverId: string;
+  url: string;
+  userId: string;
+  hasToken: boolean;
+}
+
 interface NativePlayerQueue {
   entries: Array<{ entryId: string; trackId: string }>;
   currentEntryId: string | null;
@@ -94,7 +107,7 @@ export class CapacitorBridge {
 
   constructor() {
     this.queueReady = this.restoreQueue();
-    void this.mirrorSessionToNative();
+    this.migrationReady = this.migrateLegacySessions();
     void this.initNativePlayback();
   }
 
@@ -191,52 +204,79 @@ export class CapacitorBridge {
   }
 
   /**
-   * Mirrors every stored Jellyfin session into native storage, which the download
-   * manager, rolling cache and stream resolver read. All signed-in servers are
-   * mirrored, so tracks from any of them stream, download and show artwork. A
-   * server with no token has its native session dropped, so a stale entry cannot
-   * keep a signed-out server alive.
+   * Jellyfin tokens live only in native secure storage (Android EncryptedSharedPreferences,
+   * iOS Keychain); the WebView never persists them. This is the one in-memory copy,
+   * filled at login for the current run and used only by the no-plugin fallback.
    */
-  private async mirrorSessionToNative(): Promise<void> {
-    const plugin = this.plugin();
-    if (!plugin?.saveSession) return;
-    for (const server of this.loadServers()) {
-      const token = localStorage.getItem(`statocyst.jellyfin.token.${server.id}`);
-      const userId = localStorage.getItem(`statocyst.jellyfin.userId.${server.id}`);
-      try {
-        if (token && userId) {
-          await plugin.saveSession({
-            url: server.url,
-            userId,
-            token,
-            serverId: this.nativeServerId(server),
-          });
-        } else {
-          await plugin.removeSession?.({ serverId: this.nativeServerId(server) });
-        }
-      } catch {
-        // The renderer still holds the session; a later login retries the mirror.
+  private migrationReady: Promise<void> = Promise.resolve();
+  private readonly sessionTokens = new Map<string, string>();
+
+  /** Stored native sessions keyed by native server id. Tokens are never returned. */
+  private async nativeSessions(): Promise<Map<string, NativeSessionInfo>> {
+    const result = new Map<string, NativeSessionInfo>();
+    try {
+      const listed = await this.plugin()?.listSessions?.();
+      for (const session of listed?.sessions ?? []) {
+        if (session?.serverId) result.set(session.serverId, session);
       }
+    } catch {
+      // Native storage unreadable: behave as signed out.
+    }
+    return result;
+  }
+
+  /** Forgets one server's native session (and any in-memory token). */
+  private async removeNativeSession(server: JellyfinServerView): Promise<void> {
+    const nativeId = this.nativeServerId(server);
+    this.sessionTokens.delete(nativeId);
+    try {
+      await this.plugin()?.removeSession?.({ serverId: nativeId });
+    } catch {
+      /* nothing else to do */
     }
   }
 
-  /** Re-mirrors the remaining sessions, or clears native storage when none are left. */
-  private async refreshNativeSession(): Promise<void> {
-    const servers = this.loadServers();
-    const hasSession = servers.some(
-      (server) =>
-        !!localStorage.getItem(`statocyst.jellyfin.token.${server.id}`) &&
-        !!localStorage.getItem(`statocyst.jellyfin.userId.${server.id}`),
-    );
-    if (!hasSession) {
-      try {
-        await this.plugin()?.clearSession?.();
-      } catch {
-        /* nothing else to do */
+  /**
+   * One-time migration of sessions an older build kept in WebView localStorage
+   * (`statocyst.jellyfin.token.*` / `userId.*`). Each is pushed to native secure
+   * storage unless native already holds that server's session (native wins), then
+   * the plaintext keys are removed. A failed native save keeps the legacy keys so
+   * the next launch retries rather than signing the user out. A native session is
+   * never dropped just because localStorage has no token.
+   */
+  private async migrateLegacySessions(): Promise<void> {
+    const prefix = 'statocyst.jellyfin.token.';
+    let ids: string[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(prefix)) ids.push(key.slice(prefix.length));
       }
+    } catch {
       return;
     }
-    await this.mirrorSessionToNative();
+    if (ids.length === 0) return;
+    const plugin = this.plugin();
+    if (!plugin?.saveSession) return;
+    const servers = this.loadServers();
+    const native = await this.nativeSessions();
+    for (const id of ids) {
+      const token = localStorage.getItem(`${prefix}${id}`);
+      const userId = localStorage.getItem(`statocyst.jellyfin.userId.${id}`);
+      const server = servers.find((s) => s.id === id);
+      const nativeId = server ? this.nativeServerId(server) : id;
+      const url = server?.url ?? localStorage.getItem(`statocyst.jellyfin.serverUrl.${id}`);
+      try {
+        if (!native.has(nativeId) && token && userId && url) {
+          await plugin.saveSession({ url, userId, token, serverId: nativeId });
+        }
+        // Legacy data without a userId or url cannot form a session; it is dropped.
+      } catch {
+        continue;
+      }
+      localStorage.removeItem(`${prefix}${id}`);
+      localStorage.removeItem(`statocyst.jellyfin.userId.${id}`);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -530,7 +570,7 @@ export class CapacitorBridge {
       const resolved = ordered
         .map((server) => ({
           url: server.url,
-          token: localStorage.getItem(`statocyst.jellyfin.token.${server.id}`) ?? '',
+          token: this.sessionTokens.get(this.nativeServerId(server)) ?? '',
         }))
         .find((candidate) => candidate.url && candidate.token);
       if (resolved) {
@@ -938,6 +978,7 @@ export class CapacitorBridge {
       downloadQualityRaw,
       podcastAllowLocalNetworkRaw,
       podcastRefreshOnLaunchRaw,
+      hapticFeedbackRaw,
     ] = await Promise.all([
       getPref('theme'),
       getPref('density'),
@@ -951,6 +992,7 @@ export class CapacitorBridge {
       getPref('downloadQuality'),
       getPref('podcastAllowLocalNetwork'),
       getPref('podcastRefreshOnLaunch'),
+      getPref('hapticFeedback'),
     ]);
     const theme = themeRaw ?? 'system';
     const density = densityRaw ?? 'comfortable';
@@ -977,6 +1019,7 @@ export class CapacitorBridge {
       downloadQuality,
       podcastAllowLocalNetwork: podcastAllowLocalNetworkRaw === 'true',
       podcastRefreshOnLaunch: podcastRefreshOnLaunchRaw !== 'false',
+      hapticFeedback: hapticFeedbackRaw !== 'false',
     };
     this.settingsCache = settings;
     // The native player keeps its own copy of the streaming quality. Push the stored choice
@@ -1024,6 +1067,8 @@ export class CapacitorBridge {
       await setPref('podcastAllowLocalNetwork', String(next.podcastAllowLocalNetwork));
     if (patch.podcastRefreshOnLaunch !== undefined)
       await setPref('podcastRefreshOnLaunch', String(next.podcastRefreshOnLaunch));
+    if (patch.hapticFeedback !== undefined)
+      await setPref('hapticFeedback', String(next.hapticFeedback));
     if (patch.downloadWifiOnly !== undefined || patch.downloadQuotaBytes !== undefined) {
       try {
         await (window as any).Capacitor?.Plugins?.['Statocyst']?.setDownloadPolicy?.({
@@ -1274,6 +1319,8 @@ export class CapacitorBridge {
         };
       }
     },
+    // Lyrics are desktop-only for now (follow-up: native tag/.lrc reading).
+    getLyrics: async () => ({ ok: true as const, value: null }),
     onImportProgress: (listener: (progress: ImportProgress) => void) => {
       this.importListeners.add(listener);
       this.attachNativeListeners();
@@ -1512,11 +1559,9 @@ export class CapacitorBridge {
         }
         server.connected = true;
         server.userName = auth.userName;
-        localStorage.setItem(`statocyst.jellyfin.token.${server.id}`, auth.accessToken);
-        localStorage.setItem(`statocyst.jellyfin.userId.${server.id}`, auth.userId);
+        await this.persistLogin(server, auth);
         localStorage.setItem(`statocyst.jellyfin.serverUrl.${server.id}`, server.url);
         this.saveServers(servers);
-        await this.mirrorSessionToNative();
         return { ok: true, value: server };
       } catch (error) {
         const network = jellyfinNetworkMessage(error);
@@ -1538,7 +1583,7 @@ export class CapacitorBridge {
         localStorage.removeItem(`statocyst.jellyfin.token.${serverId}`);
         localStorage.removeItem(`statocyst.jellyfin.userId.${serverId}`);
         this.saveServers(servers);
-        await this.refreshNativeSession();
+        await this.removeNativeSession(server);
       }
       return { ok: true, value: { removed: true } };
     },
@@ -1558,7 +1603,7 @@ export class CapacitorBridge {
           // Native cleanup failing must not leave the server half-removed in the UI.
         }
       }
-      await this.refreshNativeSession();
+      if (removed) await this.removeNativeSession(removed);
       return { ok: true, value: { removed: true } };
     },
     sync: async (serverId: string) => {
@@ -1566,17 +1611,15 @@ export class CapacitorBridge {
         const servers = this.loadServers();
         const server = servers.find((s) => s.id === serverId);
         if (!server) return { ok: false, error: { code: 'NOT_FOUND' as const, message: 'Server not found' } };
-        const token = localStorage.getItem(`statocyst.jellyfin.token.${serverId}`);
-        const userId = localStorage.getItem(`statocyst.jellyfin.userId.${serverId}`);
-        if (!token || !userId) {
+        const session = (await this.nativeSessions()).get(this.nativeServerId(server));
+        if (!session?.hasToken || !session.userId) {
           this.markDisconnected(serverId);
           return { ok: false, error: { code: 'UNAUTHORIZED' as const, message: 'Not signed in' } };
         }
         const plugin = (window as any).Capacitor?.Plugins?.['Statocyst'];
         const result = await plugin?.syncCatalog?.({
           url: server.url,
-          userId,
-          token,
+          userId: session.userId,
           serverId: this.nativeServerId(server),
           serverName: server.name,
         });
@@ -1635,10 +1678,8 @@ export class CapacitorBridge {
         }
         server.connected = true;
         server.userName = auth.userName;
-        localStorage.setItem(`statocyst.jellyfin.token.${server.id}`, auth.accessToken);
-        localStorage.setItem(`statocyst.jellyfin.userId.${server.id}`, auth.userId);
+        await this.persistLogin(server, auth);
         this.saveServers(servers);
-        await this.mirrorSessionToNative();
         return { ok: true, value: server };
       } catch (error) {
         const network = jellyfinNetworkMessage(error);
@@ -1697,6 +1738,56 @@ export class CapacitorBridge {
   });
 
   /** Podcasts are exposed only when the native host implements the data methods. */
+  /** The native StatocystRelay plugin (Capacitor Android), or undefined on web and hosts without relay support. */
+  private relayPlugin(): any {
+    return (window as any).Capacitor?.Plugins?.['StatocystRelay'];
+  }
+
+  private readonly relayBridge: RelayBridge = {
+    // Expected failures resolve as { ok: false, error } natively; a rejection means the plugin itself broke.
+    pair: async (host, code, deviceName): Promise<RelayResult<RelayStatus>> => {
+      try {
+        return (await this.relayPlugin().pair({ host, code, deviceName })) as RelayResult<RelayStatus>;
+      } catch {
+        return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
+      }
+    },
+    status: async (): Promise<RelayStatus> => (await this.relayPlugin().status()) as RelayStatus,
+    unpair: async (): Promise<RelayStatus> => (await this.relayPlugin().unpair()) as RelayStatus,
+    // Share calls resolve { ok, value | error } natively; only a plugin that predates them rejects.
+    // `mode` is sent only for direct shares so an older native build behaves exactly as before.
+    createShare: async (serverId, itemId, expiresInHours, mode): Promise<RelayResult<ShareLink>> =>
+      this.relayShareCall(() => this.relayPlugin().createShare({ serverId, itemId, expiresInHours, ...(mode === 'direct' ? { mode } : {}) })),
+    listShares: async (serverId, mode): Promise<RelayResult<ShareSummary[]>> =>
+      this.relayShareCall(() => this.relayPlugin().listShares({ serverId, ...(mode === 'direct' ? { mode } : {}) })),
+    deleteShare: async (serverId, id, mode): Promise<RelayResult<null>> =>
+      this.relayShareCall(() => this.relayPlugin().deleteShare({ serverId, id, ...(mode === 'direct' ? { mode } : {}) })),
+    directShareInfo: async (serverId): Promise<RelayResult<DirectShareInfo>> =>
+      this.relayShareCall(() => this.relayPlugin().directShareInfo({ serverId })),
+  };
+
+  private async relayShareCall<T>(call: () => Promise<unknown>): Promise<RelayResult<T>> {
+    try {
+      return (await call()) as RelayResult<T>;
+    } catch {
+      return { ok: false, error: { code: 'internal_error', message: 'The share request failed unexpectedly.' } };
+    }
+  }
+
+  /** Present only when the native relay plugin is registered, so web and browser smoke runs show no relay UI. */
+  get relay(): RelayBridge | undefined {
+    const plugin = this.relayPlugin();
+    if (typeof plugin?.pair !== 'function') return undefined;
+    // An older native build lacks the share methods; hide them rather than reject.
+    if (typeof plugin.createShare === 'function') {
+      if (typeof plugin.directShareInfo === 'function') return this.relayBridge;
+      const { directShareInfo: _i, ...noDirect } = this.relayBridge;
+      return noDirect;
+    }
+    const { createShare: _c, listShares: _l, deleteShare: _d, directShareInfo: _i, ...base } = this.relayBridge;
+    return base;
+  }
+
   get podcast() {
     return typeof this.plugin()?.listPodcastFeeds === 'function' ? this.podcastBridge : undefined;
   }
@@ -1857,10 +1948,11 @@ export class CapacitorBridge {
     const servers = this.loadServers();
     const plugin = (window as any).Capacitor?.Plugins?.['Statocyst'];
     let changed = false;
+    await this.migrationReady;
+    const sessions = await this.nativeSessions();
     for (const server of servers) {
-      const token = localStorage.getItem(`statocyst.jellyfin.token.${server.id}`);
-      const userId = localStorage.getItem(`statocyst.jellyfin.userId.${server.id}`);
-      if (!token || !userId) {
+      const session = sessions.get(this.nativeServerId(server));
+      if (!session?.hasToken || !session.userId) {
         if (server.connected || server.userName) {
           server.connected = false;
           server.userName = null;
@@ -1872,7 +1964,7 @@ export class CapacitorBridge {
         // The probe is advisory and must never hold up the UI: while offline a
         // DNS lookup can hang well past any connection timeout.
         const probe = await Promise.race([
-          plugin?.validateSession?.({ url: server.url, token, serverId: this.nativeServerId(server) }),
+          plugin?.validateSession?.({ url: server.url, serverId: this.nativeServerId(server) }),
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_500)),
         ]);
         if (probe?.valid === true && !server.connected) {
@@ -1890,6 +1982,26 @@ export class CapacitorBridge {
     return servers;
   }
 
+  /** Stores a fresh login in native secure storage; the token stays in memory only. */
+  private async persistLogin(
+    server: JellyfinServerView,
+    auth: { accessToken: string; userId: string },
+  ): Promise<void> {
+    const plugin = this.plugin();
+    if (!plugin?.saveSession) throw new Error('Secure session storage unavailable');
+    const nativeId = this.nativeServerId(server);
+    await plugin.saveSession({
+      url: server.url,
+      userId: auth.userId,
+      token: auth.accessToken,
+      serverId: nativeId,
+    });
+    this.sessionTokens.set(nativeId, auth.accessToken);
+    // Drop any legacy plaintext copy for this server.
+    localStorage.removeItem(`statocyst.jellyfin.token.${server.id}`);
+    localStorage.removeItem(`statocyst.jellyfin.userId.${server.id}`);
+  }
+
   private markDisconnected(serverId: string): void {
     const servers = this.loadServers();
     const server = servers.find((s) => s.id === serverId);
@@ -1900,7 +2012,7 @@ export class CapacitorBridge {
     }
     localStorage.removeItem(`statocyst.jellyfin.token.${serverId}`);
     localStorage.removeItem(`statocyst.jellyfin.userId.${serverId}`);
-    void this.refreshNativeSession();
+    if (server) void this.removeNativeSession(server);
   }
 
 }

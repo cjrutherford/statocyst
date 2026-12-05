@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadQuality: 'original',
   podcastAllowLocalNetwork: false,
   podcastRefreshOnLaunch: true,
+  hapticFeedback: true,
 };
 
 @Injectable({ providedIn: 'root' })

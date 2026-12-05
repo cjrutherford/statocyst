@@ -32,7 +32,10 @@ export type IconName =
   | 'wave'
   | 'podcast'
   | 'download'
-  | 'offline';
+  | 'offline'
+  | 'moon'
+  | 'more'
+  | 'lyrics';
 
 @Component({
   selector: 'sc-icon',
@@ -149,6 +152,14 @@ export type IconName =
         @case ('plus') {
           <path d="M12 5v14M5 12h14" />
         }
+        @case ('more') {
+          <circle cx="5.5" cy="12" r="1.4" fill="currentColor" />
+          <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+          <circle cx="18.5" cy="12" r="1.4" fill="currentColor" />
+        }
+        @case ('moon') {
+          <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+        }
         @case ('close') {
           <path d="M6 6l12 12M18 6L6 18" />
         }
@@ -181,6 +192,9 @@ export type IconName =
           <path d="M12 4v11" />
           <path d="M7.5 11l4.5 4.5L16.5 11" />
           <path d="M4.5 19.5h15" />
+        }
+        @case ('lyrics') {
+          <path d="M4 6.5h16M4 11h11M4 15.5h16M4 20h8" />
         }
         @case ('offline') {
           <path d="M5 4.5l14 15" opacity=".55" />

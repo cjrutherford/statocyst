@@ -7,6 +7,12 @@ import { contentRange, parseRangeHeader } from './range';
 import { buildAudioStreamUrl, type ClientIdentity } from '@statocyst/jellyfin-client';
 import { RollingThroughput } from '@statocyst/playback-core';
 
+import {
+  createPublicUrlGuard,
+  fetchFollowingRedirects,
+  remoteAuthorization,
+  type UrlGuard,
+} from './remote-fetch';
 import { ART_SCHEME, MEDIA_SCHEME } from './schemes';
 
 export { ART_SCHEME, MEDIA_SCHEME };
@@ -72,6 +78,10 @@ export interface ProtocolOptions {
   lookupFeedArtwork?: (feedId: string) => Promise<string | null>;
   /** Local cached directory image by filename. */
   lookupPodcastArtwork?: (filename: string) => Promise<string | null>;
+  /** Whether podcast enclosure hosts on the local network may be proxied. */
+  allowLocalNetwork?: () => boolean;
+  /** Fetch for upstream requests; routes relay-host URLs through the pinned mTLS agent. */
+  fetchImpl?: typeof fetch;
 }
 
 function artTargetFromUrl(
@@ -135,24 +145,32 @@ function baseHeaders(type: string): Record<string, string> {
   };
 }
 
-function remoteAuthorization(identity: ClientIdentity | undefined, token: string): string {
-  const client = identity?.client ?? 'Statocyst';
-  const device = identity?.device ?? 'Statocyst';
-  const deviceId = identity?.deviceId ?? 'statocyst-protocol';
-  const version = identity?.version ?? '0.1.0';
-  return `MediaBrowser Client="${client}", Device="${device}", DeviceId="${deviceId}", Version="${version}", Token="${token}"`;
+export interface ProxyNetworkOptions {
+  /** Podcast enclosure hosts are checked against this; defaults to blocking private hosts. */
+  allowLocalNetwork?: () => boolean;
+  lookupImpl?: typeof import('node:dns/promises').lookup;
+  fetchImpl?: typeof fetch;
+  connectTimeoutMs?: number;
 }
 
-async function proxyRemoteStream(
+export async function proxyRemoteStream(
   remote: RemoteTrack,
   request: Request,
   identity: ClientIdentity | undefined,
   meter: RollingThroughput,
+  network: ProxyNetworkOptions = {},
 ): Promise<Response> {
   const headers: Record<string, string> = {};
   let url: string;
+  let guard: UrlGuard | undefined;
   if (remote.kind === 'podcast') {
     url = remote.url;
+    // Enclosures are arbitrary third-party URLs: apply the SSRF guard on every
+    // hop. Jellyfin servers are user-configured and commonly on the LAN.
+    guard = createPublicUrlGuard({
+      allowLocalNetwork: network.allowLocalNetwork ?? (() => false),
+      lookupImpl: network.lookupImpl,
+    });
   } else {
     url = buildAudioStreamUrl({
       baseUrl: remote.serverUrl,
@@ -166,21 +184,19 @@ async function proxyRemoteStream(
   if (range) headers['Range'] = range;
   let upstream: Response;
   try {
-    upstream = await fetch(url, { method: request.method, headers, redirect: 'manual' });
+    ({ response: upstream } = await fetchFollowingRedirects(url, {
+      method: request.method,
+      headers,
+      guard,
+      signal: request.signal,
+      fetchImpl: network.fetchImpl,
+      connectTimeoutMs: network.connectTimeoutMs,
+    }));
   } catch {
     return new Response('Media unavailable', { status: 502 });
   }
-  if (upstream.status >= 300 && upstream.status < 400 && upstream.headers.get('location')) {
-    // Podcast enclosures commonly redirect. Follow one hop with the same range
-    // and no credentials, so the custom scheme still serves a playable stream.
-    const next = new URL(upstream.headers.get('location')!, url).toString();
-    try {
-      upstream = await fetch(next, { method: request.method, headers, redirect: 'manual' });
-    } catch {
-      return new Response('Media unavailable', { status: 502 });
-    }
-  }
   if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+    await upstream.body?.cancel().catch(() => undefined);
     return new Response('Media unavailable', { status: 404 });
   }
   const responseHeaders: Record<string, string> = {
@@ -226,12 +242,13 @@ function tapThroughput(
 async function proxyRemoteArt(
   remote: JellyfinRemoteTrack,
   identity?: ClientIdentity,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   let upstream: Response;
   try {
-    upstream = await fetch(
+    upstream = await fetchImpl(
       `${remote.serverUrl}/Items/${encodeURIComponent(remote.itemId)}/Images/Primary?maxHeight=512&quality=90`,
-      { headers: { Authorization: remoteAuthorization(identity, remote.token) }, redirect: 'manual' },
+      { headers: { Authorization: remoteAuthorization(identity, remote.token) }, redirect: 'manual', signal: AbortSignal.timeout(30_000) },
     );
   } catch {
     return new Response('Artwork unavailable', { status: 502 });
@@ -287,7 +304,10 @@ export function registerProtocols(options: ProtocolOptions): ProtocolMeter {
     if (!track) return new Response('Track not found', { status: 404 });
 
     if (track.remote) {
-      return proxyRemoteStream(track.remote, request, options.remoteIdentity, meter);
+      return proxyRemoteStream(track.remote, request, options.remoteIdentity, meter, {
+        allowLocalNetwork: options.allowLocalNetwork,
+        fetchImpl: options.fetchImpl,
+      });
     }
 
     let info;
@@ -371,7 +391,7 @@ export function registerProtocols(options: ProtocolOptions): ProtocolMeter {
 
     if (!track.artworkPath) {
       if (track.remote && track.remote.kind !== 'podcast') {
-        return proxyRemoteArt(track.remote, options.remoteIdentity);
+        return proxyRemoteArt(track.remote, options.remoteIdentity, options.fetchImpl);
       }
       return new Response('Artwork not found', { status: 404 });
     }

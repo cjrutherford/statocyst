@@ -4,6 +4,10 @@ export const CHANNELS = {
   appOpenDataFolder: 'app:open-data-folder',
   appOpenExternal: 'app:open-external',
   appQuit: 'app:quit',
+  /** Main to renderer: a validated `statocyst://` deep link (TrackDeepLink). */
+  appDeepLink: 'app:deep-link',
+  /** Renderer to main: the deep-link listener is attached; flush any link that arrived during startup. */
+  appDeepLinkReady: 'app:deep-link-ready',
 
   libraryPickFiles: 'library:pick-files',
   libraryPickFolder: 'library:pick-folder',
@@ -12,6 +16,7 @@ export const CHANNELS = {
   libraryList: 'library:list',
   libraryStats: 'library:stats',
   libraryRemove: 'library:remove',
+  libraryGetLyrics: 'library:get-lyrics',
   libraryChanged: 'library:changed',
   libraryImportProgress: 'library:import-progress',
   libraryImportCancel: 'library:import-cancel',
@@ -39,6 +44,14 @@ export const CHANNELS = {
   jellyfinQuickConnectLogin: 'jellyfin:quick-connect-login',
   jellyfinEncryptionAvailable: 'jellyfin:encryption-available',
 
+  relayPair: 'relay:pair',
+  relayStatus: 'relay:status',
+  relayUnpair: 'relay:unpair',
+  relayShareCreate: 'relay:share-create',
+  relayShareList: 'relay:share-list',
+  relayShareDelete: 'relay:share-delete',
+  relayShareDirectInfo: 'relay:share-direct-info',
+
   podcastListFeeds: 'podcast:list-feeds',
   podcastAddFeed: 'podcast:add-feed',
   podcastUpdateFeed: 'podcast:update-feed',
@@ -46,6 +59,8 @@ export const CHANNELS = {
   podcastRefresh: 'podcast:refresh',
   podcastListEpisodes: 'podcast:list-episodes',
   podcastGetEpisode: 'podcast:get-episode',
+  podcastGetChapters: 'podcast:get-chapters',
+  podcastGetTranscript: 'podcast:get-transcript',
   podcastSetPlayed: 'podcast:set-played',
   podcastSearchDirectory: 'podcast:search-directory',
   podcastCacheArtwork: 'podcast:cache-artwork',

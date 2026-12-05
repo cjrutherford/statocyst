@@ -1,16 +1,22 @@
 import './schemes';
-import { app, BrowserWindow, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, safeStorage, session, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StatocystDatabase } from '@statocyst/persistence';
 import type { StoredTrack } from '@statocyst/persistence';
 import { decideQuality } from '@statocyst/playback-core';
-import { CHANNELS } from '@statocyst/contracts';
+import { CHANNELS, DEEP_LINK_SCHEME, findDeepLinkArg } from '@statocyst/contracts';
 import { checkHttpUrl } from '@statocyst/podcast-core';
+import { DeepLinkInbox } from './deep-link';
+import { isAppNavigation } from './navigation';
 import { registerIpc, type IpcContext } from './ipc';
 import { JellyfinService } from './jellyfin-service';
 import { SafeStorageTokenCodec } from './credential-store';
+import { devOverrides, RelayService } from './relay/service';
+import { ShareClient } from './relay/shares';
+import { RelayStore } from './relay/store';
+import { strictCodec } from './relay/strict-codec';
 import { LibraryService } from './library-service';
 import { DownloadService } from './download-service';
 import { CacheManager } from './cache-manager';
@@ -43,7 +49,9 @@ const downloadsDirectory = join(dataDirectory, 'downloads');
 const cacheDirectory = join(dataDirectory, 'cache');
 const logPath = join(dataDirectory, 'logs', 'statocyst.log');
 const demoDirectory = process.env['STATOCYST_DEMO_DIR'] ?? join(app.getAppPath(), 'resources/demo');
-const rendererUrl = process.env['STATOCYST_RENDERER_URL'];
+// Only honored in development; a packaged build always loads its bundled UI.
+const rendererUrl = app.isPackaged ? undefined : process.env['STATOCYST_RENDERER_URL'];
+const rendererIndexPath = join(__dirname, '../desktop/browser/index.html');
 
 let mainWindow: BrowserWindow | null = null;
 let database: StatocystDatabase | null = null;
@@ -58,6 +66,25 @@ const logger = new Logger(logPath, 2 * 1024 * 1024, process.env['STATOCYST_LOG_C
 
 function getWindow(): BrowserWindow | null {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+}
+
+/** Validated statocyst:// links wait here until the renderer has attached its listener. */
+const deepLinks = new DeepLinkInbox(
+  (link) => {
+    const window = getWindow();
+    if (!window) return false;
+    window.webContents.send(CHANNELS.appDeepLink, link);
+    return true;
+  },
+  (event, meta) => logger.warn(event, meta),
+);
+
+function focusWindow(): void {
+  const window = getWindow();
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
 }
 
 async function getOrCreateDeviceId(db: StatocystDatabase): Promise<string> {
@@ -96,12 +123,13 @@ function createWindow(): BrowserWindow {
   window.once('ready-to-show', () => window.show());
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url);
+    const checked = checkHttpUrl(url);
+    if (checked.ok) void shell.openExternal(checked.url.toString());
     return { action: 'deny' };
   });
 
   window.webContents.on('will-navigate', (event, url) => {
-    const allowed = rendererUrl ? url.startsWith(rendererUrl) : url.startsWith('file://');
+    const allowed = isAppNavigation(url, rendererUrl, rendererIndexPath);
     if (!allowed) {
       event.preventDefault();
       logger.warn('window.navigation.blocked', { url });
@@ -114,12 +142,13 @@ function createWindow(): BrowserWindow {
 
   window.on('closed', () => {
     mainWindow = null;
+    deepLinks.markNotReady();
   });
 
   if (rendererUrl) {
     void window.loadURL(rendererUrl);
   } else {
-    void window.loadFile(join(__dirname, '../desktop/browser/index.html'));
+    void window.loadFile(rendererIndexPath);
   }
 
   return window;
@@ -150,11 +179,26 @@ async function startServices(): Promise<IpcContext> {
     version: app.getVersion(),
   };
 
+  // Statocyst Relay: pairing state and the pinned mTLS transport. Plaintext storage and the extra
+  // trust root / resolver exist for test stacks only and are ignored in packaged builds.
+  const relay = new RelayService({
+    store: new RelayStore({
+      path: join(dataDirectory, 'relay.json'),
+      // Fail closed when Linux falls back to the basic_text backend (a fixed, public key).
+      codec: strictCodec(new SafeStorageTokenCodec(), () => safeStorage.getSelectedStorageBackend?.()),
+      allowPlaintext: !app.isPackaged && process.env['STATOCYST_RELAY_PLAINTEXT'] === '1',
+    }),
+    logger,
+    overrides: devOverrides(process.env, app.isPackaged),
+  });
+  await relay.init();
+
   const jellyfin = new JellyfinService({
     database: db,
     identity: jellyfinIdentity,
     codec: new SafeStorageTokenCodec(),
     logger,
+    fetchImpl: relay.fetch,
   });
 
   const credentialCodec = new SafeStorageTokenCodec();
@@ -226,6 +270,8 @@ async function startServices(): Promise<IpcContext> {
     identity: jellyfinIdentity,
     resolveRemoteTrack: (sourceId) => jellyfin.resolveRemoteTrack(sourceId),
     resolveDirectMedia,
+    allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
+    fetchImpl: relay.fetch,
   });
 
   cache = new CacheManager({
@@ -236,6 +282,7 @@ async function startServices(): Promise<IpcContext> {
     getBudgetBytes: () => settings.get().cacheBudgetBytes,
     resolveRemoteTrack: (sourceId) => jellyfin.resolveRemoteTrack(sourceId),
     resolveDirectMedia,
+    fetchImpl: relay.fetch,
   });
 
   // Artwork, downloads and cache are created on demand.
@@ -245,6 +292,7 @@ async function startServices(): Promise<IpcContext> {
 
   const context: IpcContext = {
     getWindow,
+    onDeepLinkReady: () => deepLinks.markReady(),
     database: db,
     databasePath,
     logPath,
@@ -254,6 +302,12 @@ async function startServices(): Promise<IpcContext> {
     playback,
     settings,
     jellyfin,
+    relay,
+    shares: new ShareClient({
+      status: () => relay.status(),
+      fetch: relay.fetch,
+      resolveServer: (serverId) => jellyfin.resolveServerSession(serverId),
+    }),
     podcast: podcastService,
     downloads: downloads!,
     cache: cache!,
@@ -263,6 +317,8 @@ async function startServices(): Promise<IpcContext> {
   };
 
   const protocolMeter = registerProtocols({
+    fetchImpl: relay.fetch,
+    allowLocalNetwork: () => settings.get().podcastAllowLocalNetwork,
     lookupTrack: async (trackId, form) => {
       const track = await db.getTrack(trackId).catch(() => null);
       if (!track) return null;
@@ -382,13 +438,20 @@ const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    const window = getWindow();
-    if (window) {
-      if (window.isMinimized()) window.restore();
-      window.focus();
-    }
+  // Windows and Linux hand a statocyst:// link to the running instance through argv.
+  app.on('second-instance', (_event, argv) => {
+    deepLinks.accept(findDeepLinkArg(argv));
+    focusWindow();
   });
+  // macOS delivers it as an open-url event, possibly before the app is ready.
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    deepLinks.accept(url);
+    focusWindow();
+  });
+  // A packaged build registers as the statocyst:// handler; a dev run would register the bare electron binary.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  deepLinks.accept(findDeepLinkArg(process.argv));
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
@@ -407,7 +470,11 @@ if (!hasLock) {
     } catch (error) {
       logger.error('app.startup.failed', { error });
       const message = error instanceof Error ? error.message : String(error);
-      mainWindow?.webContents.send('app:fatal', message);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('app:fatal', message);
+      } else {
+        dialog.showErrorBox(`${APP_NAME} could not start`, message);
+      }
       await shutdown();
       app.exit(1);
     }

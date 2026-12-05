@@ -3,6 +3,7 @@ package net.christopherrutherford.statocyst.jellyfin
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import net.christopherrutherford.statocyst.relay.RelayRouting
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -30,7 +31,7 @@ object JellyfinClient {
         token: String? = null,
         body: String? = null,
     ): Pair<Int, String> {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val conn = RelayRouting.open(url)
         conn.requestMethod = method
         conn.instanceFollowRedirects = false
         conn.setRequestProperty("Accept", "application/json")

@@ -4,11 +4,15 @@ import {
   computed,
   inject,
   OnDestroy,
+  OnInit,
   signal,
 } from '@angular/core';
 import { IconComponent } from './icon.component';
 import type { JellyfinServerView } from '@statocyst/contracts';
 import { JellyfinStore } from '../core/jellyfin.store';
+import { formatPairingCode } from '../core/relay-messages';
+import { RelayStore } from '../core/relay.store';
+import { ShareStore } from '../core/share.store';
 import { ToastStore } from '../core/toast.store';
 
 /**
@@ -128,6 +132,144 @@ import { ToastStore } from '../core/toast.store';
       </div>
     }
 
+    @if (relay.supported()) {
+      <section class="relay" aria-labelledby="relay-title">
+        <div class="server__head">
+          <div class="server__id">
+            <span id="relay-title" class="server__name">Statocyst Relay</span>
+            <span class="server__version">Reach a home server without opening ports</span>
+          </div>
+          @if (relay.status(); as paired) {
+            @if (paired.paired) {
+              <span class="health health--ok"><sc-icon name="check" /> Paired</span>
+            }
+          }
+        </div>
+
+        @if (relay.status(); as paired) {
+          @if (paired.paired) {
+            <dl class="relay__facts">
+              <div><dt>Relay</dt><dd class="mono" [title]="paired.relayHost">{{ paired.relayHost }}</dd></div>
+              <div><dt>This device</dt><dd>{{ paired.deviceName }}</dd></div>
+              <div><dt>Identity pin</dt><dd class="mono" [title]="paired.pluginSpkiSha256">{{ (paired.pluginSpkiSha256 ?? '').slice(0, 16) }}…</dd></div>
+              @if (paired.certNotAfter) {
+                <div><dt>Certificate until</dt><dd>{{ paired.certNotAfter.slice(0, 10) }}</dd></div>
+              }
+            </dl>
+            @if (relay.state() === 'success') {
+              <p class="relay__ok" role="status">
+                Paired. Add <strong>https://{{ paired.relayHost }}</strong> as a server to stream through the relay.
+              </p>
+            }
+            <div class="server__actions">
+              <button type="button" class="btn btn--primary" [disabled]="jellyfin.busy()" (click)="useRelayServer(paired.relayHost)">
+                <sc-icon name="plus" /> Use as server URL
+              </button>
+              <button type="button" class="btn btn--danger" (click)="unpairRelay()">
+                <sc-icon name="close" /> Unpair
+              </button>
+            </div>
+            <p class="panel__hint">
+              Unpairing removes this device's key from Statocyst. Ask the server admin to revoke the device in the
+              Jellyfin plugin as well.
+            </p>
+          } @else {
+            <form class="server-form" (submit)="pairRelay($event)">
+              <label class="field relay__host">
+                <span class="field__label">Relay hostname</span>
+                <input
+                  type="text"
+                  inputmode="url"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="abcde12345.tunnel.example.net"
+                  [value]="relayHost()"
+                  [attr.aria-invalid]="relay.state() === 'error' ? 'true' : null"
+                  (input)="relayHost.set($any($event.target).value); relay.reset()"
+                />
+              </label>
+              <label class="field relay__code">
+                <span class="field__label">Pairing code</span>
+                <input
+                  class="relay__code-input"
+                  type="text"
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  maxlength="11"
+                  placeholder="XXXX-XXXXXX"
+                  aria-describedby="relay-feedback"
+                  [value]="relayCode()"
+                  [attr.aria-invalid]="relay.state() === 'error' ? 'true' : null"
+                  (input)="onCodeInput($event)"
+                />
+              </label>
+              <label class="field">
+                <span class="field__label">Device name</span>
+                <input
+                  type="text"
+                  autocomplete="off"
+                  maxlength="64"
+                  [value]="relayDevice()"
+                  (input)="relayDevice.set($any($event.target).value)"
+                />
+              </label>
+              <button
+                type="submit"
+                class="btn btn--primary"
+                [disabled]="!canPair()"
+              >
+                <sc-icon name="check" /> {{ relay.state() === 'pairing' ? 'Pairing…' : 'Pair' }}
+              </button>
+            </form>
+            <div id="relay-feedback" aria-live="polite">
+              @if (relay.state() === 'pairing') {
+                <p class="panel__hint" role="status">Pairing securely with the relay…</p>
+              }
+              @if (relay.failure(); as failure) {
+                <div class="warn" role="alert">
+                  <sc-icon name="alert" />
+                  <span><strong>{{ failure.title }}.</strong> {{ failure.hint }}</span>
+                </div>
+              }
+            </div>
+          }
+        }
+      </section>
+    }
+
+    @if (shares.sharingActive()) {
+      <div class="relay__shares" aria-labelledby="shares-title">
+        <div class="server__head">
+          <span id="shares-title" class="server__name">Shared links</span>
+          <button type="button" class="btn" [disabled]="shares.loading()" (click)="shares.refresh()">
+            <sc-icon name="refresh" /> Refresh
+          </button>
+        </div>
+        @if (shares.shares().length === 0) {
+          <p class="panel__hint">
+            No links yet. Choose Share link on a track from a server that can share. A link works once, for one listener.
+          </p>
+        } @else {
+          <ul class="relay__share-list">
+            @for (share of shares.shares(); track share.mode + share.id) {
+              <li>
+                <span class="relay__share-main">
+                  <strong>{{ share.title || 'Untitled' }}</strong>
+                  <span class="panel__hint">{{ share.artist }}@if (share.mode === 'direct') { · Direct }</span>
+                </span>
+                <span class="relay__share-status" [attr.data-status]="share.status">{{ shareStatus(share.status) }}</span>
+                <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id, share.mode)">
+                  <sc-icon name="close" /> Revoke
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+
     @if (jellyfinSyncable() > 1) {
       <div class="server__actions">
         <button type="button" class="btn" [disabled]="jellyfin.busy()" (click)="syncAll()">
@@ -145,8 +287,15 @@ import { ToastStore } from '../core/toast.store';
           type="url"
           placeholder="https://jellyfin.example.com"
           [value]="serverUrl()"
-          (input)="serverUrl.set($any($event.target).value)"
+          [attr.aria-invalid]="urlError() ? 'true' : null"
+          [attr.aria-describedby]="urlError() ? 'jf-url-error' : null"
+          (input)="serverUrl.set($any($event.target).value); urlError.set(null)"
         />
+        <span id="jf-url-error" class="field__error" aria-live="polite">
+          @if (urlError(); as error) {
+            <strong>{{ error.message }}</strong> {{ error.hint }}
+          }
+        </span>
       </label>
       <button
         type="submit"
@@ -210,6 +359,16 @@ import { ToastStore } from '../core/toast.store';
       .field {
         display: grid;
         gap: 8px;
+      }
+      .field__error {
+        font-size: 0.8rem;
+        color: var(--danger);
+      }
+      .field__error:empty {
+        display: none;
+      }
+      .server-form input[aria-invalid='true'] {
+        border-color: var(--danger);
       }
       .field__label {
         font-size: 0.72rem;
@@ -309,6 +468,97 @@ import { ToastStore } from '../core/toast.store';
         color: var(--muted);
         font-size: 0.76rem;
       }
+      .relay {
+        display: grid;
+        gap: 12px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+        background: var(--surface-2);
+      }
+      .relay__shares,
+      .relay__share-list {
+        display: grid;
+        gap: 8px;
+      }
+      .relay__share-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .relay__share-list li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .relay__share-main {
+        flex: 1 1 160px;
+        display: grid;
+        min-width: 0;
+      }
+      .relay__share-status {
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      .relay__share-status[data-status='active'] {
+        color: var(--cyan);
+      }
+      .relay__host {
+        min-width: 240px;
+      }
+      .relay__code {
+        max-width: 190px;
+        min-width: 150px;
+        flex: 0 1 190px;
+      }
+      .relay__code-input {
+        font-family: var(--mono);
+        letter-spacing: 0.14em;
+      }
+      .relay__facts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 10px 16px;
+        margin: 0;
+      }
+      .relay__facts dt {
+        font-size: 0.68rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .relay__facts dd {
+        margin: 2px 0 0;
+        font-size: 0.86rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .relay__facts .mono {
+        font-family: var(--mono);
+        font-size: 0.78rem;
+      }
+      .relay__ok {
+        margin: 0;
+        color: var(--success);
+        font-size: 0.84rem;
+      }
+      .relay__ok strong {
+        font-family: var(--mono);
+        font-weight: 600;
+      }
+      .relay button:focus-visible,
+      .relay input:focus-visible {
+        outline: 2px solid var(--accent, #38e1ff);
+        outline-offset: 2px;
+      }
+      .relay .btn {
+        min-height: 44px;
+      }
+      .relay input {
+        min-height: 44px;
+      }
       .panel__hint {
         margin: 0;
         color: var(--muted);
@@ -317,11 +567,24 @@ import { ToastStore } from '../core/toast.store';
     `,
   ],
 })
-export class JellyfinPanelComponent implements OnDestroy {
+export class JellyfinPanelComponent implements OnInit, OnDestroy {
   protected readonly jellyfin = inject(JellyfinStore);
+  protected readonly relay = inject(RelayStore);
+  protected readonly shares = inject(ShareStore);
   private readonly toasts = inject(ToastStore);
 
+  protected readonly relayHost = signal('');
+  protected readonly relayCode = signal('');
+  protected readonly relayDevice = signal('Statocyst Desktop');
+  protected readonly canPair = computed(
+    () =>
+      this.relay.state() !== 'pairing' &&
+      this.relayHost().trim().length > 0 &&
+      this.relayCode().replace('-', '').length === 10 &&
+      this.relayDevice().trim().length > 0,
+  );
   protected readonly serverUrl = signal('');
+  protected readonly urlError = signal<{ message: string; hint: string } | null>(null);
   /** Sign-in fields per server, so typing in one card never fills another. */
   private readonly drafts = signal<Record<string, { username: string; password: string }>>({});
   protected readonly quickConnectUrl = signal<string | null>(null);
@@ -334,12 +597,54 @@ export class JellyfinPanelComponent implements OnDestroy {
   private quickConnectPolling = false;
   private quickConnectStartedAt = 0;
 
+  ngOnInit(): void {
+    void this.relay.init();
+    void this.shares.ensureLoaded().then(() => this.shares.refresh());
+  }
+
+  protected onCodeInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const formatted = formatPairingCode(input.value);
+    input.value = formatted;
+    this.relayCode.set(formatted);
+    this.relay.reset();
+  }
+
+  protected async pairRelay(event: Event): Promise<void> {
+    event.preventDefault();
+    if (!this.canPair()) return;
+    const ok = await this.relay.pair(this.relayHost(), this.relayCode(), this.relayDevice().trim());
+    // The code is single use: never keep it around once the attempt is spent.
+    this.relayCode.set('');
+    if (ok) this.relayHost.set('');
+  }
+
+  protected shareStatus(status: string): string {
+    return status === 'active' ? 'Not played yet' : status === 'played' ? 'Played' : 'Expired';
+  }
+
+  protected async unpairRelay(): Promise<void> {
+    await this.relay.unpair();
+  }
+
+  protected useRelayServer(host: string | null): void {
+    if (host) this.serverUrl.set(`https://${host}`);
+  }
+
   protected async addServer(event: Event): Promise<void> {
     event.preventDefault();
     const url = this.serverUrl().trim();
     if (!url) return;
-    await this.jellyfin.addServer(url);
-    this.serverUrl.set('');
+    this.urlError.set(null);
+    const result = await this.jellyfin.addServer(url);
+    if (result.ok) {
+      this.serverUrl.set('');
+    } else {
+      this.urlError.set({
+        message: (result.error.message || 'Could not connect').replace(/[.!?]?$/, '.'),
+        hint: 'Check the address and that the server is running.',
+      });
+    }
   }
 
   protected draft(serverId: string): { username: string; password: string } {

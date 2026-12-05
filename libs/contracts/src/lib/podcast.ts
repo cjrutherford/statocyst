@@ -96,6 +96,27 @@ export interface PodcastEpisode extends Track {
   lastPlayedAt: string | null;
 }
 
+/** One Podcasting 2.0 chapter. Only http(s) image/link URLs survive sanitising. */
+export interface PodcastChapter {
+  startMs: number;
+  title: string;
+  imageUrl: string | null;
+  url: string | null;
+}
+
+export interface PodcastTranscriptCue {
+  startMs: number;
+  /** Null when the format carries no end time; the next cue's start bounds it. */
+  endMs: number | null;
+  text: string;
+  speaker: string | null;
+}
+
+/** A parsed transcript: time-coded cues, or plain text when no timing exists. */
+export type PodcastTranscript =
+  | { kind: 'synced'; cues: PodcastTranscriptCue[] }
+  | { kind: 'plain'; text: string };
+
 export interface PodcastSearchResult {
   feedUrl: string;
   /** Directory that found this show; subscribing still uses the publisher RSS feed. */
@@ -199,6 +220,13 @@ export interface PodcastBridge {
     options?: { limit?: number; offset?: number; sort?: 'newest' | 'oldest' },
   ): Promise<PodcastEpisode[]>;
   getEpisode(episodeId: string): Promise<PodcastEpisode | null>;
+  /**
+   * Chapters for an episode (row id or playback media id). An empty list means
+   * the episode has none. Optional: older hosts and the mobile bridge omit it.
+   */
+  getChapters?(episodeId: string): Promise<Result<PodcastChapter[]>>;
+  /** Transcript for an episode; `null` value when it has none. */
+  getTranscript?(episodeId: string): Promise<Result<PodcastTranscript | null>>;
   setPlayed(episodeId: string, played: boolean): Promise<Result<PodcastEpisode>>;
   searchDirectory(query: string): Promise<Result<PodcastSearchResult[]>>;
   /** Cache a directory/search image locally and return a renderer-safe URL. */

@@ -1,10 +1,5 @@
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-import {
-  checkHttpUrl,
-  isAlwaysBlockedAddress,
-  isPrivateAddress,
-} from '@statocyst/podcast-core';
+import { assertPublicUrl, RemoteFetchError } from './remote-fetch';
 
 export type PodcastFetchErrorCode =
   | 'INVALID_URL'
@@ -161,6 +156,7 @@ export class FeedFetcher {
         if (!location) {
           throw new PodcastFetchError('HTTP_ERROR', `The feed returned HTTP ${response.status}`, response.status);
         }
+        await response.body?.cancel().catch(() => undefined);
         const next = new URL(location, current);
         current = next.toString();
         continue;
@@ -211,7 +207,7 @@ export class FeedFetcher {
       return {
         status: response.status,
         finalUrl: current,
-        body: new TextDecoder('utf-8').decode(body),
+        body: decodeFeed(body, response.headers.get('content-type')),
         contentType: type || null,
         etag: response.headers.get('etag'),
         lastModified: response.headers.get('last-modified'),
@@ -221,39 +217,41 @@ export class FeedFetcher {
   }
 
   private async assertSafe(url: string): Promise<void> {
-    const allowLocal = this.options.allowLocalNetwork();
-    const checked = checkHttpUrl(url, { allowLocalNetwork: allowLocal });
-    if (!checked.ok) {
-      throw new PodcastFetchError('BLOCKED', checked.message);
-    }
-    const host = checked.url.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(host)) {
-      if (isAlwaysBlockedAddress(host) || (!allowLocal && isPrivateAddress(host))) {
-        throw new PodcastFetchError('BLOCKED', 'Private or link-local feed addresses are not allowed');
-      }
-      return;
-    }
-    let addresses: Array<{ address: string }>;
     try {
-      addresses = await this.lookupImpl(host, { all: true, verbatim: true });
-    } catch {
-      throw new PodcastFetchError('UNREACHABLE', 'The feed host could not be resolved');
-    }
-    if (addresses.length === 0) {
-      throw new PodcastFetchError('UNREACHABLE', 'The feed host did not resolve');
-    }
-    for (const entry of addresses) {
-      if (isAlwaysBlockedAddress(entry.address) || (!allowLocal && isPrivateAddress(entry.address))) {
+      await assertPublicUrl(url, {
+        allowLocalNetwork: this.options.allowLocalNetwork(),
+        lookupImpl: this.lookupImpl,
+      });
+    } catch (error) {
+      if (error instanceof RemoteFetchError) {
         throw new PodcastFetchError(
-          'BLOCKED',
-          'The feed host resolves to a private or link-local address',
+          error.code === 'UNREACHABLE' ? 'UNREACHABLE' : 'BLOCKED',
+          error.message,
         );
       }
+      throw error;
     }
   }
 }
 
-async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
+/** Picks a charset from Content-Type, then the XML declaration, else UTF-8. */
+export function decodeFeed(body: Buffer, contentType: string | null): string {
+  const header = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType ?? '')?.[1];
+  const declared = /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.:-]+)["']/i.exec(
+    body.subarray(0, 256).toString('latin1'),
+  )?.[1];
+  for (const label of [header, declared]) {
+    if (!label) continue;
+    try {
+      return new TextDecoder(label).decode(body);
+    } catch {
+      // Unknown label: try the next source.
+    }
+  }
+  return new TextDecoder('utf-8').decode(body);
+}
+
+export async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

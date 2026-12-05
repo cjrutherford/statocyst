@@ -1,4 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, HostListener, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, HostListener, inject, output, signal, untracked, viewChild } from '@angular/core';
+import type { TrackLyrics } from '@statocyst/contracts';
+import { bridge, isNativePlatform } from '../core/bridge';
+import { activeLyricIndex } from '../core/lyrics';
+import { HapticsService } from '../core/haptics.service';
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { PlaybackStore } from '../core/playback.store';
@@ -8,18 +12,27 @@ import { LibraryStore } from '../core/library.store';
 import { FavoritesStore } from '../core/favorites.store';
 import { DownloadsStore } from '../core/downloads.store';
 import { formatDuration, formatLabel, pluralize } from '../core/format';
+import { ArtworkAccentStore } from '../core/artwork-accent';
+import { MenuPopoverComponent, type MenuOption } from '../components/menu-popover.component';
+import { SLEEP_OPTIONS, sleepLabel, type SleepMode } from '../core/sleep-timer';
 import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
 
 @Component({
   selector: 'sc-now-playing',
   standalone: true,
-  imports: [ArtworkComponent, IconComponent],
+  imports: [ArtworkComponent, IconComponent, MenuPopoverComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
       class="view"
       aria-labelledby="now-heading"
       [class.is-swiping]="swipeOffset() > 0"
+      [style.--np-accent-d]="accent.accent()?.dark"
+      [style.--np-accent-l]="accent.accent()?.light"
+      [style.--np-glow-v]="accent.accent()?.glow"
+      [style.--np-on-d]="accent.accent()?.onDark"
+      [style.--np-on-l]="accent.accent()?.onLight"
+      [class.has-accent]="!!accent.accent()"
       [style.transform]="swipeOffset() ? 'translateY(' + swipeOffset() + 'px)' : null"
       (touchstart)="onSwipeStart($event)"
       (touchmove)="onSwipeMove($event)"
@@ -32,17 +45,68 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
           <h1 id="now-heading">The deep channel</h1>
         </div>
         <div class="head-actions">
-          <button type="button" class="btn btn--quiet" (click)="minimize()">
-            <sc-icon name="down" /> Minimize
+          <button type="button" class="btn btn--quiet head-btn" aria-label="Minimize" (click)="minimize()">
+            <sc-icon name="down" /> <span class="head-btn__label">Minimize</span>
           </button>
-          <button type="button" class="btn btn--quiet" (click)="openQueue.emit()">
-            <sc-icon name="queue" /> Open queue
+          <button type="button" class="btn btn--quiet head-btn" aria-label="Open queue" (click)="openQueue.emit()">
+            <sc-icon name="queue" /> <span class="head-btn__label">Open queue</span>
           </button>
         </div>
       </header>
 
       @if (playback.track(); as track) {
         <div class="stage" [class.is-live]="playback.isPlaying()">
+          @if (lyricsOpen() && canLyrics) {
+            <section class="lyrics" aria-label="Lyrics">
+              <div
+                class="lyrics__scroll"
+                #lyricsScroll
+                tabindex="0"
+                (wheel)="noteManualScroll()"
+                (touchmove)="noteManualScroll()"
+                (keydown)="noteManualScroll()"
+              >
+                @switch (lyricsStatus()) {
+                  @case ('loading') {
+                    <p class="lyrics__empty">Looking for lyrics…</p>
+                  }
+                  @case ('ready') {
+                    @if (lyrics(); as found) {
+                      @if (found.kind === 'synced') {
+                        <ol class="lyrics__lines">
+                          @for (line of found.lines; track $index; let i = $index) {
+                            <li>
+                              <button
+                                type="button"
+                                class="lyrics__line"
+                                [class.is-active]="i === activeLine()"
+                                [class.is-past]="i < activeLine()"
+                                [class.is-gap]="!line.text"
+                                [attr.aria-current]="i === activeLine() ? 'true' : null"
+                                [attr.data-line]="i"
+                                [attr.aria-label]="line.text ? 'Seek to: ' + line.text : 'Seek to instrumental break'"
+                                (click)="seekToLine(line.timeMs)"
+                              >{{ line.text || '♪' }}</button>
+                            </li>
+                          }
+                        </ol>
+                      } @else {
+                        <p class="lyrics__note">Unsynced lyrics</p>
+                        <p class="lyrics__plain">{{ found.text }}</p>
+                      }
+                    }
+                  }
+                  @default {
+                    <div class="lyrics__empty">
+                      <sc-icon name="lyrics" />
+                      <p><strong>No lyrics for this track</strong></p>
+                      <p>Embedded lyrics tags or a matching <code>.lrc</code> file next to the audio are shown here.</p>
+                    </div>
+                  }
+                }
+              </div>
+            </section>
+          } @else {
           <div class="stage__art">
             <div class="sonar" aria-hidden="true">
               <span></span><span></span><span></span>
@@ -50,6 +114,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
             <sc-artwork [track]="track" size="hero" />
             <div class="stage__pearl" aria-hidden="true"></div>
           </div>
+          }
 
           <div class="stage__info">
             @if (track.missing) {
@@ -223,9 +288,39 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
 
             <div class="more">
               <button type="button" class="btn" (click)="radio.start(track)">Start radio</button>
-              <button type="button" class="btn btn--quiet" (click)="radio.saveAsPlaylist(track)">
-                Save radio as playlist
+              <button
+                type="button"
+                class="btn btn--quiet"
+                aria-label="Save radio as playlist"
+                (click)="radio.saveAsPlaylist(track)"
+              >
+                <span aria-hidden="true" class="more__long">Save radio as playlist</span>
+                <span aria-hidden="true" class="more__short">Save radio</span>
               </button>
+              @if (canLyrics) {
+                <button
+                  type="button"
+                  class="btn btn--quiet lyrics-toggle"
+                  [class.is-active]="lyricsOpen()"
+                  [attr.aria-pressed]="lyricsOpen()"
+                  aria-label="Lyrics"
+                  (click)="lyricsOpen.set(!lyricsOpen())"
+                >
+                  <sc-icon name="lyrics" /> <span class="lyrics-toggle__label" aria-hidden="true">Lyrics</span>
+                </button>
+              }
+              <sc-menu-popover
+                class="sleep"
+                menuLabel="Sleep timer"
+                [triggerLabel]="sleepIndicator()"
+                [options]="sleepMenu()"
+                [selected]="sleepSelected()"
+                [highlighted]="playback.sleep.active()"
+                (chosen)="setSleep($event)"
+              >
+                <sc-icon name="moon" />
+                <span class="sleep__label" [class.is-idle]="!playback.sleep.active()" aria-hidden="true">{{ sleepIndicator() }}</span>
+              </sc-menu-popover>
             </div>
           </div>
         </div>
@@ -281,13 +376,21 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         animation: none;
       }
       .view {
-        transition: transform 180ms ease;
+        --np-accent: var(--np-accent-d, var(--cyan));
+        --np-glow: var(--np-glow-v, rgba(56, 225, 255, 0.34));
+        transition: transform 180ms ease, --np-accent 360ms ease, --np-glow 360ms ease;
         display: grid;
         gap: clamp(24px, 3vw, 40px);
         padding: clamp(20px, 3vw, 38px);
         max-width: 1320px;
         margin: 0 auto;
         animation: rise 420ms ease both;
+        /* The sonar rings scale past the artwork; clip them at the padding edge
+           so they never add a horizontal scrollbar (focus rings stay inside). */
+        overflow-x: clip;
+      }
+      :host-context([data-resolved-theme='light']) .view {
+        --np-accent: var(--np-accent-l, var(--cyan));
       }
       .view__head {
         display: flex;
@@ -317,6 +420,115 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         max-width: 520px;
         width: 100%;
         margin: 0 auto;
+      }
+      .lyrics {
+        width: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+        border: 1px solid var(--line);
+        border-radius: 26px;
+        background: var(--surface-2);
+      }
+      .lyrics__scroll {
+        position: relative;
+        height: min(56vh, 520px);
+        overflow-y: auto;
+        padding: 28px 22px;
+        border-radius: 26px;
+        scrollbar-width: thin;
+        mask-image: linear-gradient(transparent 0, #000 12%, #000 88%, transparent 100%);
+      }
+      .lyrics__lines {
+        list-style: none;
+        margin: 0;
+        padding: 8px 0 22vh;
+        display: grid;
+        gap: 6px;
+      }
+      .lyrics__line {
+        display: block;
+        width: 100%;
+        padding: 6px 4px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.35;
+        text-align: left;
+        cursor: pointer;
+        transition: color 220ms ease, transform 220ms ease;
+        transform-origin: left center;
+      }
+      .lyrics__line {
+        opacity: 0.55;
+        transition: color 260ms ease, opacity 260ms ease, transform 260ms ease, font-weight 260ms ease;
+      }
+      .lyrics__line.is-past {
+        opacity: 0.55;
+      }
+      .lyrics__line.is-active {
+        color: var(--np-accent, var(--cyan));
+        opacity: 1;
+        font-weight: 800;
+        transform: scale(1.08);
+      }
+      :host-context([data-resolved-theme='light']) .lyrics__line.is-active {
+        color: color-mix(in srgb, var(--np-accent, var(--cyan)) 55%, #02131f);
+      }
+      .lyrics__line:hover {
+        opacity: 0.85;
+      }
+      .lyrics__line.is-active:hover {
+        opacity: 1;
+      }
+      .lyrics__line.is-gap {
+        font-weight: 400;
+      }
+      .lyrics__note {
+        margin: 0 0 10px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .lyrics__plain {
+        margin: 0;
+        white-space: pre-wrap;
+        font-size: 1.05rem;
+        line-height: 1.6;
+        color: var(--text);
+      }
+      .lyrics__empty {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        margin: 0;
+        padding: 18% 8px 0;
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .lyrics__empty p {
+        margin: 0;
+      }
+      .lyrics__empty sc-icon {
+        font-size: 1.8rem;
+      }
+      .lyrics-toggle.is-active {
+        color: var(--text);
+        border-color: var(--line-strong, var(--line));
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lyrics__line {
+          transition: none;
+        }
+        .lyrics__line.is-active {
+          transform: none;
+        }
       }
       .stage__art sc-artwork {
         position: relative;
@@ -353,7 +565,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         width: 100%;
         aspect-ratio: 1;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.22);
+        border: 1px solid var(--np-glow);
         opacity: 0;
       }
       .is-live .sonar span {
@@ -386,7 +598,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
       .artist {
         margin: 0;
         font-size: 1.08rem;
-        color: var(--cyan);
+        color: var(--np-accent);
       }
       .on-device,
       .dl-pill {
@@ -492,7 +704,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         border-radius: 999px;
         background: linear-gradient(
           90deg,
-          var(--cyan),
+          var(--np-accent),
           var(--violet) var(--progress, 0%),
           rgba(148, 197, 255, 0.16) var(--progress, 0%)
         );
@@ -504,8 +716,42 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         margin-top: -4.5px;
         border-radius: 50%;
         background: var(--pearl);
-        border: 1px solid rgba(56, 225, 255, 0.9);
-        box-shadow: 0 0 16px rgba(56, 225, 255, 0.6);
+        border: 1px solid var(--np-accent);
+        box-shadow: 0 0 16px var(--np-glow);
+      }
+      @media (forced-colors: active) {
+        .range {
+          forced-color-adjust: none;
+        }
+        .range::-webkit-slider-runnable-track {
+          height: 6px;
+          background: ButtonText;
+          border: 1px solid ButtonText;
+        }
+        .range::-webkit-slider-thumb {
+          width: 16px;
+          height: 16px;
+          margin-top: -6px;
+          opacity: 1;
+          background: Highlight;
+          border: 2px solid ButtonText;
+          box-shadow: none;
+        }
+        .range::-moz-range-track {
+          height: 6px;
+          background: ButtonText;
+        }
+        .range::-moz-range-thumb {
+          width: 16px;
+          height: 16px;
+          opacity: 1;
+          background: Highlight;
+          border: 2px solid ButtonText;
+        }
+        .range:focus-visible {
+          outline: 3px solid Highlight;
+          outline-offset: 3px;
+        }
       }
       .controls {
         position: relative;
@@ -576,13 +822,30 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         font-size: 1.9rem;
         cursor: pointer;
         box-shadow:
-          0 0 42px rgba(56, 225, 255, 0.34),
+          0 0 42px var(--np-glow),
           inset 0 1px 0 rgba(255, 255, 255, 0.45);
-        transition: transform 130ms ease, box-shadow 180ms ease;
+        transition: transform 90ms ease, box-shadow 180ms ease;
+      }
+      /* Artwork accent: a solid fill (so the icon colour chosen for it holds
+         everywhere) with a soft top-left highlight. Falls back to the cyan above. */
+      .view.has-accent .play {
+        --np-on: var(--np-on-d, #03121f);
+        border-color: var(--np-accent);
+        background:
+          radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.24), transparent 42%),
+          var(--np-accent);
+        color: var(--np-on);
+      }
+      :host-context([data-resolved-theme='light']) .view.has-accent .play {
+        --np-on: var(--np-on-l, #03121f);
+      }
+      .view.has-accent .play::before,
+      .view.has-accent .play::after {
+        border-color: var(--np-accent);
       }
       .play:hover {
         transform: scale(1.04);
-        box-shadow: 0 0 56px rgba(56, 225, 255, 0.5);
+        box-shadow: 0 0 56px var(--np-glow);
       }
       .play:active {
         transform: scale(0.97);
@@ -825,15 +1088,76 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
       }
       @media (max-width: 900px) {
         .view {
-          gap: 16px;
-          padding-left: max(14px, env(safe-area-inset-left, 0px));
-          padding-right: max(14px, env(safe-area-inset-right, 0px));
+          gap: 12px;
+          padding: 10px max(14px, env(safe-area-inset-right, 0px)) 12px max(14px, env(safe-area-inset-left, 0px));
+        }
+        /* One compact row: title block on the left, icon-only actions on the right. */
+        .view__head {
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: 8px;
+        }
+        .view__head .eyebrow {
+          font-size: 0.6rem;
+        }
+        .view__head h1 {
+          margin: 0;
+          font-size: 1.05rem;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .view__head > div:first-child {
+          min-width: 0;
+        }
+        .head-actions {
+          flex-wrap: nowrap;
+          flex: none;
+          gap: 4px;
+        }
+        .head-btn {
+          position: relative;
+          width: 44px;
+          min-width: 44px;
+          height: 44px;
+          min-height: 44px;
+          padding: 0;
+          justify-content: center;
+        }
+        .head-btn__label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
         }
         .stage {
           grid-template-columns: 1fr;
+          gap: 12px;
         }
         .stage__art {
-          max-width: min(380px, 24vh);
+          max-width: min(80vw, 40vh);
+        }
+        .lyrics {
+          max-width: 100%;
+        }
+        .lyrics__scroll {
+          height: min(36vh, 320px);
+          padding: 12px 16px;
+        }
+        .lyrics__lines {
+          padding-bottom: 14vh;
+        }
+        .lyrics__line {
+          font-size: 1.1rem;
+        }
+        .stage__info {
+          gap: 8px;
+        }
+        /* The larger phone artwork leaves no room for rings that bleed past it. */
+        .sonar {
+          inset: -3%;
         }
         /* Seven symmetric cells keep the play button exactly centred while the
            favorite and volume controls sit at the outer edges. */
@@ -844,7 +1168,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
           align-items: center;
           gap: 0;
           width: 100%;
-          margin-top: 14px;
+          margin-top: 6px;
         }
         .controls .icon-btn--lg {
           font-size: 1.25rem;
@@ -856,25 +1180,29 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         }
         /* Long titles must not push the transport controls off a phone screen. */
         .title {
-          font-size: clamp(1.45rem, 6.2vw, 2.1rem);
+          font-size: clamp(1.3rem, 5.6vw, 2.1rem);
           display: -webkit-box;
-          -webkit-line-clamp: 3;
+          -webkit-line-clamp: 2;
           -webkit-box-orient: vertical;
           overflow: hidden;
         }
         .artist {
           display: -webkit-box;
-          -webkit-line-clamp: 2;
+          -webkit-line-clamp: 1;
           -webkit-box-orient: vertical;
           overflow: hidden;
         }
-      }
-      @media (max-width: 900px) and (max-height: 760px) {
-        .stage__art {
-          max-width: min(260px, 24vh);
+        .seek {
+          margin-top: 2px;
         }
-        .title {
-          -webkit-line-clamp: 2;
+        .stage__state {
+          display: none;
+        }
+      }
+      /* Short phones: drop secondary detail so the transport stays above the fold. */
+      @media (max-width: 900px) and (max-height: 760px) {
+        .chips {
+          display: none;
         }
       }
       @media (max-width: 360px) {
@@ -886,6 +1214,40 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
           width: 56px;
           height: 56px;
           font-size: 1.45rem;
+        }
+      }
+      .more__short {
+        display: none;
+      }
+      @media (max-width: 900px) {
+        /* One row on phones: short labels, and the idle sleep timer is icon-only. */
+        .more {
+          align-items: center;
+        }
+        .more .btn {
+          min-height: 44px;
+          min-width: 44px;
+          white-space: nowrap;
+        }
+        .more__long {
+          display: none;
+        }
+        .more__short {
+          display: inline;
+        }
+        .lyrics-toggle__label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        .sleep__label.is-idle {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
         }
       }
       .more {
@@ -918,6 +1280,34 @@ export class NowPlayingViewComponent {
   protected readonly dragValue = signal(0);
   protected readonly volumeOpen = signal(false);
   protected readonly pulsing = signal(false);
+  protected readonly accent = inject(ArtworkAccentStore);
+  protected readonly sleepMenu = computed<MenuOption[]>(() => [
+    ...SLEEP_OPTIONS.map((mode) => ({ value: String(mode), label: sleepLabel(mode) })),
+    { value: 'off', label: 'Off' },
+  ]);
+  protected readonly sleepSelected = computed(() => {
+    const mode = this.playback.sleep.mode();
+    return mode === null ? 'off' : String(mode);
+  });
+  protected readonly sleepIndicator = computed(() => {
+    const mode = this.playback.sleep.mode();
+    if (mode === null) return 'Sleep timer';
+    if (mode === 'end') return 'Sleep: end of track';
+    return `Sleep ${formatDuration(this.playback.sleep.remainingMs() ?? mode * 60000)}`;
+  });
+  private readonly haptics = inject(HapticsService);
+  protected readonly canLyrics = !isNativePlatform();
+  protected readonly lyricsOpen = signal(false);
+  protected readonly lyrics = signal<TrackLyrics | null>(null);
+  protected readonly lyricsStatus = signal<'idle' | 'loading' | 'ready'>('idle');
+  private readonly lyricsScroll = viewChild<ElementRef<HTMLElement>>('lyricsScroll');
+  private lyricsRequest = 0;
+  private manualScrollUntil = 0;
+  protected readonly activeLine = computed(() => {
+    const found = this.lyrics();
+    if (!found || found.kind !== 'synced') return -1;
+    return activeLyricIndex(found.lines, this.playback.positionMs());
+  });
   protected readonly heartBursting = signal(false);
   protected readonly heartBubbles = signal<Array<{ dx: number; delay: number; size: number }>>([]);
 
@@ -993,6 +1383,7 @@ export class NowPlayingViewComponent {
     const track = this.playback.track();
     if (!track) return;
     const wasFavorite = this.favorite();
+    this.haptics.medium();
     this.favorites.toggle(track.id);
     if (wasFavorite || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     this.heartBursting.set(false);
@@ -1011,6 +1402,7 @@ export class NowPlayingViewComponent {
   }
 
   protected togglePlay(): void {
+    this.haptics.light();
     void this.playback.toggle();
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     this.pulsing.set(true);
@@ -1025,6 +1417,10 @@ export class NowPlayingViewComponent {
       return;
     }
     if (!this.downloading()) void this.downloads.download(track.id, track.title);
+  }
+
+  protected setSleep(value: string): void {
+    this.playback.setSleepTimer(value === 'off' ? null : value === 'end' ? 'end' : (Number(value) as SleepMode));
   }
 
   protected minimize(): void {
@@ -1074,6 +1470,52 @@ export class NowPlayingViewComponent {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     this.volumeOpen.set(false);
+  }
+
+  private readonly lyricsLoader = effect(() => {
+    const open = this.lyricsOpen();
+    const id = this.playback.track()?.id ?? null;
+    if (!this.canLyrics) return;
+    untracked(() => {
+      const request = ++this.lyricsRequest;
+      if (!open || !id) {
+        this.lyricsStatus.set('idle');
+        return;
+      }
+      this.lyrics.set(null);
+      this.lyricsStatus.set('loading');
+      bridge()
+        .library.getLyrics(id)
+        .then((result) => (result.ok ? result.value : null))
+        .catch(() => null)
+        .then((value) => {
+          if (request !== this.lyricsRequest) return;
+          this.lyrics.set(value);
+          this.lyricsStatus.set('ready');
+          this.manualScrollUntil = 0;
+        });
+    });
+  });
+
+  private readonly lyricsFollow = effect(() => {
+    const index = this.activeLine();
+    const scroller = this.lyricsScroll()?.nativeElement;
+    if (!scroller || index < 0 || Date.now() < this.manualScrollUntil) return;
+    const line = scroller.querySelector<HTMLElement>(`[data-line="${index}"]`);
+    if (!line) return;
+    const target = line.offsetTop - scroller.clientHeight / 2 + line.offsetHeight / 2;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    scroller.scrollTo({ top: Math.max(0, target), behavior: reduced ? 'auto' : 'smooth' });
+  });
+
+  /** A manual scroll pauses following the song for a few seconds. */
+  protected noteManualScroll(): void {
+    this.manualScrollUntil = Date.now() + 5000;
+  }
+
+  protected seekToLine(timeMs: number): void {
+    this.manualScrollUntil = 0;
+    void this.playback.seek(timeMs);
   }
 
   protected onSeekInput(event: Event): void {

@@ -63,7 +63,15 @@ export class ScreenTransitionService {
     }
     const operation = ++this.operation;
     const apply = () => {
-      if (operation === this.operation) this.navigation.navigate(view);
+      if (operation === this.operation) {
+        this.navigation.navigate(view);
+        // The scroller is shared with the library: reveal Now Playing / Queue at the top
+        // inside the transition, not after it, so the dive never starts at a stale offset.
+        if (view === 'now' || view === 'queue') {
+          this.appRef.tick();
+          document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }
+      }
       if (this.pendingNavigation?.operation === operation) this.pendingNavigation = null;
     };
     this.pendingNavigation = { operation, view, apply };
@@ -138,13 +146,26 @@ export class ScreenTransitionService {
 
     this.busy = true;
     root.dataset['transition'] = direction;
+    // Morph the artwork between the mini player and Now Playing. A transition name must be
+    // unique while captured, so it is handed from the outgoing element to the incoming one.
+    const toNow = target === 'now';
+    const mini = (): HTMLElement | null => document.querySelector('sc-player-bar .player__art');
+    const hero = (): HTMLElement | null => document.querySelector('sc-now-playing .stage__art sc-artwork');
+    const name = (el: HTMLElement | null, on: boolean): void => {
+      if (el) el.style.setProperty('view-transition-name', on ? 'np-art' : '');
+    };
+    name(toNow ? mini() : hero(), true);
     try {
       const transition = doc.startViewTransition(() => {
+        name(toNow ? mini() : hero(), false);
         update();
         this.appRef.tick();
+        name(toNow ? hero() : mini(), true);
       });
       await transition.finished.catch(() => undefined);
     } finally {
+      name(mini(), false);
+      name(hero(), false);
       delete root.dataset['transition'];
       this.busy = false;
     }
