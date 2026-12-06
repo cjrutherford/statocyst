@@ -15,9 +15,19 @@ class MemoryStorage {
   removeItem(k: string) { this.data.delete(k); }
 }
 
+// Hoisted, static mock whose WEB_BUILD getter reads the flag live: vitest can hand back a cached mocked module, so a
+// per-test vi.doMock factory value was order-sensitive (failed in CI). load() still resets the graph so the bridge
+// singleton is rebuilt per test.
+const env = vi.hoisted(() => ({ web: false }));
+vi.mock('../../environments/environment', () => ({
+  get WEB_BUILD() {
+    return env.web;
+  },
+}));
+
 async function load(web: boolean) {
+  env.web = web;
   vi.resetModules();
-  vi.doMock('../../environments/environment', () => ({ WEB_BUILD: web }));
   return import('./bridge');
 }
 
@@ -35,7 +45,6 @@ function stubWindow(extra: Record<string, unknown> = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.doUnmock('../../environments/environment');
 });
 
 describe('bridge selection', () => {
