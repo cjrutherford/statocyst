@@ -355,6 +355,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ needs.apk.outputs.tag }}" dist-release/* --clobber
 
+  web:
+    name: Build and attach the web player
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-web
+      - name: Build and package the static web player
+        run: |
+          pnpm exec nx build desktop --configuration=web --skip-nx-cache
+          name="${{ needs.apk.outputs.name }}"
+          mkdir -p dist-web
+          # The archive root is the contents of browser/, ready to serve from a web root.
+          tar -czf "dist-web/statocyst-web-$name.tar.gz" -C dist/apps/web-player/browser .
+          (cd dist-web && sha256sum "statocyst-web-$name.tar.gz" > "statocyst-web-$name.tar.gz.sha256")
+          cat "dist-web/statocyst-web-$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: statocyst-web
+          path: dist-web/*
+      - name: Upload the web player to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ needs.apk.outputs.tag }}" dist-web/* --clobber
+
   play-internal:
     name: Upload the AAB to the Play internal track
     needs: apk

@@ -2,11 +2,17 @@
   "name": "desktop",
   "projectType": "application",
   "sourceRoot": "apps/desktop/src",
-  "tags": ["type:desktop-renderer", "scope:desktop"],
+  "tags": [
+    "type:desktop-renderer",
+    "scope:desktop"
+  ],
   "targets": {
     "build": {
       "executor": "@angular/build:application",
-      "outputs": ["{workspaceRoot}/dist/apps/desktop"],
+      "outputs": [
+        "{workspaceRoot}/dist/apps/desktop",
+        "{workspaceRoot}/dist/apps/web-player"
+      ],
       "options": {
         "outputPath": "dist/apps/desktop",
         "browser": "apps/desktop/src/main.ts",
@@ -18,7 +24,9 @@
             "input": "apps/desktop/public"
           }
         ],
-        "styles": ["apps/desktop/src/styles.scss"],
+        "styles": [
+          "apps/desktop/src/styles.scss"
+        ],
         "polyfills": []
       },
       "configurations": {
@@ -50,6 +58,38 @@
           "optimization": false,
           "sourceMap": true,
           "outputHashing": "none"
+        },
+        "web": {
+          "outputPath": "dist/apps/web-player",
+          "baseHref": "/",
+          "fileReplacements": [
+            {
+              "replace": "apps/desktop/src/environments/environment.ts",
+              "with": "apps/desktop/src/environments/environment.web.ts"
+            }
+          ],
+          "optimization": {
+            "scripts": true,
+            "styles": {
+              "minify": true,
+              "inlineCritical": false
+            },
+            "fonts": true
+          },
+          "sourceMap": false,
+          "outputHashing": "all",
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "900kb",
+              "maximumError": "1.5mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "24kb",
+              "maximumError": "40kb"
+            }
+          ]
         }
       },
       "defaultConfiguration": "production"

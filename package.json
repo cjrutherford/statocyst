@@ -18,6 +18,7 @@
   "scripts": {
     "dev": "node tools/dev.mjs",
     "build": "nx build desktop && nx build desktop-electron",
+    "build:web": "nx build desktop --configuration=web",
     "start": "nx run desktop-electron:serve",
     "test": "nx run-many -t test",
     "typecheck": "nx run-many -t typecheck",

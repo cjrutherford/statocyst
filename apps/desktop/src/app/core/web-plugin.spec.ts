@@ -1,0 +1,193 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  WEB_SESSIONS_KEY,
+  createWebPlugin,
+  createWebPreferences,
+  webServerUrlProblem,
+  type CatalogStore,
+  type SyncStorage,
+} from './web-plugin';
+
+class MemoryStorage implements SyncStorage {
+  data = new Map<string, string>();
+  getItem(k: string) { return this.data.get(k) ?? null; }
+  setItem(k: string, v: string) { this.data.set(k, v); }
+  removeItem(k: string) { this.data.delete(k); }
+}
+
+class MemoryCatalog implements CatalogStore {
+  data = new Map<string, unknown>();
+  async get(k: string) { return this.data.get(k); }
+  async set(k: string, v: unknown) { this.data.set(k, v); }
+  async remove(k: string) { this.data.delete(k); }
+  async keys() { return [...this.data.keys()]; }
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function setup(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+  const storage = new MemoryStorage();
+  const catalog = new MemoryCatalog();
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => handler(String(input), init));
+  const plugin = createWebPlugin({
+    fetch: fetch as unknown as typeof globalThis.fetch,
+    storage,
+    catalog,
+    origin: 'https://play.example.com',
+  });
+  return { plugin, storage, catalog, fetch };
+}
+
+const item = (id: string, name = `Song ${id}`) => ({
+  Id: id,
+  Name: name,
+  Album: 'Album',
+  AlbumArtist: 'Artist',
+  Artists: ['Artist'],
+  RunTimeTicks: 2_000_000_000,
+  IndexNumber: 3,
+  Genres: ['Rock'],
+  ImageTags: { Primary: 'tagx' },
+  MediaSources: [{ Container: 'flac', Bitrate: 900000, Size: 1234 }],
+});
+
+describe('webServerUrlProblem', () => {
+  it('accepts https and localhost http, rejects other http', () => {
+    expect(webServerUrlProblem('https://jf.example.com')).toBeNull();
+    expect(webServerUrlProblem('http://localhost:8096')).toBeNull();
+    expect(webServerUrlProblem('http://jf.example.com')).toMatch(/https/);
+    expect(webServerUrlProblem('nonsense')).toMatch(/address/);
+  });
+});
+
+describe('web plugin: discovery and login', () => {
+  it('discovers a server', async () => {
+    const { plugin } = setup(() => json({ Id: 'srv1', ServerName: 'Home', Version: '10.10.0', ProductName: 'Jellyfin Server' }));
+    const info = await plugin.discoverServer({ url: 'https://jf.example.com/' });
+    expect(info).toMatchObject({ id: 'srv1', name: 'Home', url: 'https://jf.example.com' });
+  });
+
+  it('refuses plain http without calling the network', async () => {
+    const { plugin, fetch } = setup(() => json({}));
+    await expect(plugin.login({ url: 'http://jf.example.com', username: 'a', password: 'b' })).rejects.toThrow(/https/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('logs in and returns the native auth shape', async () => {
+    const { plugin, fetch } = setup(() => json({ AccessToken: 'tok', ServerId: 'srv1', User: { Id: 'u1', Name: 'ann' } }));
+    const auth = await plugin.login({ url: 'https://jf.example.com', username: 'ann', password: 'pw' });
+    expect(auth).toEqual({ serverId: 'srv1', userId: 'u1', userName: 'ann', accessToken: 'tok' });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://jf.example.com/Users/AuthenticateByName');
+    expect(String((init.headers as Record<string, string>)['Authorization'])).toContain('Client="Statocyst"');
+  });
+
+  it('explains a network failure as a CORS/reachability problem', async () => {
+    const { plugin } = setup(() => { throw new TypeError('Failed to fetch'); });
+    await expect(plugin.discoverServer({ url: 'https://jf.example.com' })).rejects.toMatchObject({
+      code: 'UNREACHABLE',
+      message: expect.stringContaining('CORS'),
+    });
+  });
+});
+
+describe('web plugin: sessions', () => {
+  it('stores sessions, lists them without tokens, and removes them', async () => {
+    const { plugin, storage } = setup(() => json({}));
+    await plugin.saveSession({ url: 'https://jf.example.com', userId: 'u1', token: 'secret', serverId: 'srv1' });
+    expect(storage.getItem(WEB_SESSIONS_KEY)).toContain('secret');
+    const listed = await plugin.listSessions();
+    expect(listed.sessions).toEqual([{ serverId: 'srv1', url: 'https://jf.example.com', userId: 'u1', hasToken: true }]);
+    expect(JSON.stringify(listed)).not.toContain('secret');
+    await plugin.removeSession({ serverId: 'srv1' });
+    expect((await plugin.listSessions()).sessions).toEqual([]);
+  });
+
+  it('validates a session: true, false on 401, null when unreachable', async () => {
+    let mode: 'ok' | '401' | 'down' = 'ok';
+    const { plugin } = setup(() => {
+      if (mode === 'down') throw new TypeError('Failed to fetch');
+      return mode === '401' ? json({}, 401) : json({ Id: 'u1', Name: 'ann' });
+    });
+    await plugin.saveSession({ url: 'https://jf.example.com', userId: 'u1', token: 't', serverId: 'srv1' });
+    expect(await plugin.validateSession({ serverId: 'srv1' })).toEqual({ valid: true });
+    mode = '401';
+    expect(await plugin.validateSession({ serverId: 'srv1' })).toEqual({ valid: false });
+    mode = 'down';
+    expect(await plugin.validateSession({ serverId: 'srv1' })).toEqual({ valid: null });
+  });
+});
+
+describe('web plugin: catalog and streaming', () => {
+  async function synced() {
+    const ctx = setup((url) =>
+      json({ Items: url.includes('StartIndex=0') ? [item('a'), item('b')] : [item('c')], TotalRecordCount: 3 }),
+    );
+    await ctx.plugin.saveSession({ url: 'https://jf.example.com', userId: 'u1', token: 'tok en', serverId: 'srv1' });
+    const result = await ctx.plugin.syncCatalog({
+      url: 'https://jf.example.com',
+      userId: 'u1',
+      serverId: 'srv1',
+      serverName: 'Home',
+    });
+    return { ...ctx, result };
+  }
+
+  it('syncs pages into a catalog and lists native-shaped tracks', async () => {
+    const { plugin, result } = await synced();
+    expect(result).toMatchObject({ imported: 3, total: 3 });
+    const { tracks } = await plugin.listTracks();
+    expect(tracks).toHaveLength(3);
+    expect(tracks[0]).toMatchObject({
+      id: 'jf-a',
+      title: 'Song a',
+      durationMs: 200000,
+      sourceKind: 'jellyfin',
+      sourceLabel: 'Home',
+      jellyfinServerId: 'srv1',
+      jellyfinItemId: 'a',
+      format: 'flac',
+      mediaKind: 'music',
+    });
+    expect(String(tracks[0]['artworkUrl'])).toContain('/Items/a/Images/Primary?tag=tagx');
+    expect(String(tracks[0]['artworkUrl'])).not.toContain('tok');
+    expect(await plugin.libraryStats()).toMatchObject({ tracks: 3, albums: 1, artists: 1 });
+  });
+
+  it('builds a direct stream URL carrying the session token', async () => {
+    const { plugin } = await synced();
+    const resolved = await plugin.playbackUrl({ trackId: 'jf-b' });
+    expect(resolved.url).toBe('https://jf.example.com/Audio/b/stream?static=true&api_key=tok%20en');
+    expect(resolved.local).toBe(false);
+    expect((await plugin.playbackUrl({ trackId: 'jf-missing' })).url).toBeNull();
+  });
+
+  it('removes a server catalog', async () => {
+    const { plugin } = await synced();
+    await plugin.removeServerData({ serverId: 'srv1' });
+    expect((await plugin.listTracks()).tracks).toEqual([]);
+  });
+
+  it('reports 401 during sync so the bridge signs the server out', async () => {
+    const { plugin } = setup(() => json({}, 401));
+    await plugin.saveSession({ url: 'https://jf.example.com', userId: 'u1', token: 't', serverId: 'srv1' });
+    await expect(plugin.syncCatalog({ url: 'https://jf.example.com', serverId: 'srv1' })).rejects.toThrow(/401/);
+  });
+
+  it('has no native player or download methods', () => {
+    const { plugin } = setup(() => json({}));
+    for (const name of ['setQueue', 'play', 'getPlaybackState', 'addListener', 'enqueueDownloads', 'pickFiles']) {
+      expect((plugin as Record<string, unknown>)[name]).toBeUndefined();
+    }
+  });
+});
+
+describe('web preferences', () => {
+  it('round-trips values', async () => {
+    const prefs = createWebPreferences(new MemoryStorage());
+    expect((await prefs.get({ key: 'theme' })).value).toBeNull();
+    await prefs.set({ key: 'theme', value: 'dark' });
+    expect((await prefs.get({ key: 'theme' })).value).toBe('dark');
+  });
+});
