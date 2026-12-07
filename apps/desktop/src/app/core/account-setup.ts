@@ -133,22 +133,23 @@ export async function runAccountSetup(deps: SetupDeps): Promise<SetupResult[]> {
       continue;
     }
     const host = result.host;
-    if (deps.servers().some((s) => hostOf(s.url) === host)) {
-      set('skipped', 'Already in your server list.');
-      continue;
-    }
+    const inList = deps.servers().some((s) => hostOf(s.url) === host);
     set('working', 'Setting up…');
     const url = `https://${host}`;
 
     if (!deps.relay?.pairOt) {
       // Web and iOS: this host cannot do OT pairing yet. Add the server (reachable only once paired) and point at the manual flow.
       // TODO(ot-contract E, iOS): implement OT pairing in RelayCore (Pake.swift neighbours); see docs/linked-accounts-plan.md.
-      await deps.addServer(url);
+      if (!inList) await deps.addServer(url);
       set('needs-manual', 'Pair this server with the code from the Jellyfin plugin (Settings > Jellyfin > Statocyst Relay).');
       continue;
     }
 
     const current: RelayStatus = await deps.relay.status().catch(() => ({ paired: false } as RelayStatus));
+    if (inList && current.paired && current.relayHost?.toLowerCase() === host) {
+      set('skipped', 'Already in your server list and paired.');
+      continue;
+    }
     if (current.paired && current.relayHost && current.relayHost.toLowerCase() !== host) {
       set('needs-manual', `This device is already paired with ${current.relayHost}. Only one relayed server can be paired at a time; unpair it first to pair this one.`);
       continue;
@@ -173,6 +174,10 @@ export async function runAccountSetup(deps: SetupDeps): Promise<SetupResult[]> {
       if (outcome.error.code === 'ot_grant_failed') await deps.auth.expireSession();
       const failure = relayFailure(outcome.error.code);
       set('needs-manual', `${failure.title}. ${failure.hint}`);
+      continue;
+    }
+    if (inList) {
+      set('paired', 'Already in your server list; now paired. Sign in to Jellyfin on this server to finish.');
       continue;
     }
     const added = await deps.addServer(url);

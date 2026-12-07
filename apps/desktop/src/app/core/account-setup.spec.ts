@@ -73,12 +73,28 @@ function deps(over: Record<string, unknown> = {}) {
 }
 
 describe('runAccountSetup', () => {
-  it('skips servers already in the list', async () => {
-    const d = deps({ servers: () => [server('https://abcde12345.tunnel.relay.statocyst.app/')] });
+  const H = 'abcde12345.tunnel.relay.statocyst.app';
+  const one = { fetch: (async () => json(200, { connectors: [connector('abcde12345')] })) as unknown as typeof fetch };
+  it('skips servers already in the list and already paired (case-insensitive host)', async () => {
+    const d = deps({ ...one, servers: () => [server(`https://${H}/`)], relay: { status: async () => ({ paired: true, relayHost: H.toUpperCase() }) as never, pairOt: vi.fn() } });
     const results = await runAccountSetup(d.base as never);
     expect(results[0].status).toBe('skipped');
-    expect(d.added).not.toContain('https://abcde12345.tunnel.relay.statocyst.app');
-    expect(d.pairOt.mock.calls.every((c) => c[0] !== 'abcde12345.tunnel.relay.statocyst.app')).toBe(true);
+    expect(d.added).toHaveLength(0);
+    expect((d.base.relay as { pairOt: ReturnType<typeof vi.fn> }).pairOt).not.toHaveBeenCalled();
+  });
+  it('pairs a listed but unpaired server without adding it again', async () => {
+    const d = deps({ ...one, servers: () => [server(`https://${H}/`)] });
+    const results = await runAccountSetup(d.base as never);
+    expect(results[0].status).toBe('paired');
+    expect(d.pairOt).toHaveBeenCalledTimes(1);
+    expect(d.pairOt.mock.calls[0][0]).toBe(H);
+    expect(d.added).toHaveLength(0);
+  });
+  it('reports needs-manual for a listed server when OT pairing is unavailable, without re-adding', async () => {
+    const d = deps({ ...one, relay: undefined, servers: () => [server(`https://${H}/`)] });
+    const results = await runAccountSetup(d.base as never);
+    expect(results[0].status).toBe('needs-manual');
+    expect(d.added).toHaveLength(0);
   });
   it('pairs a new server then adds it, passing the connector id and the refresh token', async () => {
     const d = deps({ fetch: (async () => json(200, { connectors: [connector('abcde12345')] })) as unknown as typeof fetch });
