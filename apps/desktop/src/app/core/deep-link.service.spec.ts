@@ -6,6 +6,7 @@ import { JellyfinStore } from './jellyfin.store';
 import { LibraryStore } from './library.store';
 import { PlaybackStore } from './playback.store';
 import { ToastStore } from './toast.store';
+import { OtAuthService } from './ot-auth.service';
 
 vi.mock('./podcast-bridge', () => ({ createCapacitorPodcastBridge: vi.fn(() => ({})) }));
 vi.mock('@statocyst/playback-core', () => ({}));
@@ -80,12 +81,13 @@ describe('resolveDeepLink', () => {
 describe('DeepLinkService', () => {
   const playTrack = vi.fn(async () => undefined);
   const error = vi.fn();
+  const handleCallback = vi.fn(async () => undefined);
   const servers = signal<JellyfinServerView[]>([]);
   const tracks = signal<Track[]>([]);
 
   let svc: DeepLinkService;
   beforeEach(() => {
-    playTrack.mockClear(); error.mockClear();
+    playTrack.mockClear(); error.mockClear(); handleCallback.mockClear();
     servers.set([server()]); tracks.set([track()]);
     const injector = Injector.create({
       providers: [
@@ -93,6 +95,7 @@ describe('DeepLinkService', () => {
         { provide: LibraryStore, useValue: { loaded: () => true, init: vi.fn(), tracks } },
         { provide: PlaybackStore, useValue: { playTrack } },
         { provide: ToastStore, useValue: { error } },
+        { provide: OtAuthService, useValue: { handleCallback } },
         { provide: DeepLinkService, useClass: DeepLinkService, deps: [] },
       ],
     });
@@ -108,6 +111,13 @@ describe('DeepLinkService', () => {
     servers.set([]);
     await svc.open({ kind: 'track', itemId: ID, host: HOST });
     expect(error).toHaveBeenCalledWith(UNKNOWN_SERVER_MESSAGE);
+    expect(playTrack).not.toHaveBeenCalled();
+  });
+  it('routes an account sign-in callback to the account service, not the track flow', async () => {
+    await svc.openUrl('statocyst://auth/callback?code=abc&state=xyz');
+    await svc.open({ kind: 'auth-callback', state: 's2', code: 'c2' });
+    expect(handleCallback).toHaveBeenCalledTimes(2);
+    expect(handleCallback).toHaveBeenCalledWith({ kind: 'auth-callback', state: 'xyz', code: 'abc' });
     expect(playTrack).not.toHaveBeenCalled();
   });
   it('ignores an invalid payload or URL', async () => {

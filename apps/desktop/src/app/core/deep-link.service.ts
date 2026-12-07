@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import {
   normalizeItemId,
+  parseAuthCallback,
   parseDeepLink,
+  validateAuthCallback,
   validateTrackDeepLink,
   type JellyfinServerView,
   type Track,
@@ -10,6 +12,7 @@ import {
 import { bridge, bridgeAvailable, isNativePlatform } from './bridge';
 import { JellyfinStore } from './jellyfin.store';
 import { LibraryStore } from './library.store';
+import { OtAuthService } from './ot-auth.service';
 import { PlaybackStore } from './playback.store';
 import { ToastStore } from './toast.store';
 
@@ -51,6 +54,7 @@ export class DeepLinkService {
   private readonly library = inject(LibraryStore);
   private readonly playback = inject(PlaybackStore);
   private readonly toasts = inject(ToastStore);
+  private readonly account = inject(OtAuthService);
   private started = false;
 
   /** Subscribes to the platform's link source. Safe to call more than once. */
@@ -70,6 +74,11 @@ export class DeepLinkService {
 
   /** A raw URL from a native source: parsed strictly, anything else ignored with a log line. */
   async openUrl(raw: string): Promise<void> {
+    const callback = parseAuthCallback(raw);
+    if (callback) {
+      await this.account.handleCallback(callback);
+      return;
+    }
     const link = parseDeepLink(raw);
     if (!link) {
       if (raw.toLowerCase().startsWith('statocyst:')) console.warn('deeplink.rejected');
@@ -80,6 +89,11 @@ export class DeepLinkService {
 
   /** A payload from the host (re-validated here whatever sent it). */
   async open(payload: unknown): Promise<void> {
+    const callback = validateAuthCallback(payload);
+    if (callback) {
+      await this.account.handleCallback(callback);
+      return;
+    }
     const link = validateTrackDeepLink(payload);
     if (!link) {
       console.warn('deeplink.rejected');

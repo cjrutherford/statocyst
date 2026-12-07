@@ -103,6 +103,18 @@ const FAILURES: Record<RelayErrorCode, RelayFailure> = {
     title: 'Plugin not available',
     hint: 'Install or update the Statocyst plugin on this server',
   },
+  ot_grant_failed: {
+    title: 'Statocyst account sign-in expired',
+    hint: 'Sign in to your Statocyst account again, or pair this server with a code from the Jellyfin plugin.',
+  },
+  ot_rejected: {
+    title: 'The server did not accept your account',
+    hint: 'This server is linked to a different Statocyst account, or the plugin is too old. Pair with a code from the Jellyfin plugin instead.',
+  },
+  ot_unavailable: {
+    title: 'Statocyst account service unreachable',
+    hint: 'Check your connection and try again, or pair with a code from the Jellyfin plugin.',
+  },
 };
 
 export function relayFailure(code: RelayErrorCode | string): RelayFailure {
