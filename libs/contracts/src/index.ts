@@ -5,3 +5,4 @@ export * from './lib/bridge';
 export * from './lib/channels';
 export * from './lib/validate';
 export * from './lib/deep-link';
+export * from './lib/auth';

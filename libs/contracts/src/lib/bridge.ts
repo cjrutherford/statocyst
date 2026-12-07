@@ -1,4 +1,5 @@
 import type { TrackDeepLink } from './deep-link';
+import type { AuthBridge, AuthCallbackLink, RelayOtPairResult } from './auth';
 import type {
   CommandError,
   MediaForm,
@@ -223,7 +224,7 @@ export interface AppBridge {
   openExternal(url: string): Promise<Result<{ opened: boolean }>>;
   quit(): void;
   /** Validated `statocyst://` links opened while the app runs (desktop shell). Mobile delivers them through Capacitor `appUrlOpen`. */
-  onDeepLink?(listener: (link: TrackDeepLink) => void): () => void;
+  onDeepLink?(listener: (link: TrackDeepLink | AuthCallbackLink) => void): () => void;
 }
 
 export interface DownloadView {
@@ -427,7 +428,11 @@ export type RelayErrorCode =
   | 'not_found'
   // Direct sharing (Jellyfin's own public address, no relay).
   | 'no_public_url'
-  | 'plugin_missing';
+  | 'plugin_missing'
+  // OT sign-in pairing (statocyst-pair/1 OT mode).
+  | 'ot_grant_failed'
+  | 'ot_rejected'
+  | 'ot_unavailable';
 
 export interface RelayError {
   code: RelayErrorCode;
@@ -486,6 +491,11 @@ export interface RelayBridge {
   pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>>;
   status(): Promise<RelayStatus>;
   unpair(): Promise<RelayStatus>;
+  /**
+   * Pairs through the signed-in Statocyst account instead of a code (pairing assertion bound to the TLS exporter). `connectorId` is
+   * the tunnel id from `/v1/me/connectors`. Absent on hosts that cannot pair this way.
+   */
+  pairOt?(host: string, connectorId: string, refreshToken: string, deviceName: string): Promise<RelayOtPairResult>;
   /** Single-use song share links over the paired relay. Absent on hosts without share support. */
   createShare?(serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode): Promise<RelayResult<ShareLink>>;
   listShares?(serverId: string, mode?: ShareMode): Promise<RelayResult<ShareSummary[]>>;
@@ -513,6 +523,8 @@ export interface StatocystBridge {
   jellyfin: JellyfinBridge;
   /** Statocyst Relay pairing. Absent on hosts without relay support. */
   relay?: RelayBridge;
+  /** Secure storage for the Statocyst account refresh token. Absent on web, where it stays in sessionStorage. */
+  auth?: AuthBridge;
   /** Podcast library and discovery. Absent on hosts without podcast support. */
   podcast?: PodcastBridge;
   downloads: DownloadsBridge;
