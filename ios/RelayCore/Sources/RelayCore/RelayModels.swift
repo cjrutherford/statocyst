@@ -149,18 +149,25 @@ public enum RelayShares {
         return !privateSuffixes.contains(where: { host.hasSuffix($0) })
     }
 
-    /// `https://host[:port][/basepath]` when [serverUrl] is https on a public DNS name, else nil.
+    /// `scheme://host[:port][/basepath]` of the stored [serverUrl] when it is http or https, else nil. Any connected server
+    /// (LAN, .local, http) may be asked; the plugin decides the public address and normalizeInfo requires that to be https.
     public static func directBase(serverUrl: String?) -> String? {
-        guard let s = serverUrl, let u = URL(string: s), u.scheme?.lowercased() == "https", let host = u.host, isPublicHost(host) else { return nil }
+        guard let s = serverUrl, let u = URL(string: s), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = u.host, !host.isEmpty else { return nil }
         var path = u.path
         while path.hasSuffix("/") { path.removeLast() }
-        return "https://" + host.lowercased() + (u.port.map { ":\($0)" } ?? "") + path
+        return scheme + "://" + host.lowercased() + (u.port.map { ":\($0)" } ?? "") + path
     }
 
     /// Normalises a DirectShares/Info response to {enabled, baseUrl, reason}, nil when malformed.
     public static func normalizeInfo(_ body: Data) -> [String: Any]? {
         guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let enabled = o["enabled"] as? Bool else { return nil }
-        return ["enabled": enabled, "baseUrl": (o["baseUrl"] as? String) ?? NSNull(), "reason": (o["reason"] as? String) ?? NSNull()]
+        let baseUrl = o["baseUrl"] as? String
+        // The link recipients open must be https; the connection URL is not judged.
+        if enabled, URL(string: baseUrl ?? "")?.scheme?.lowercased() != "https" {
+            return ["enabled": false, "baseUrl": baseUrl ?? NSNull(), "reason": "insecure_public_url"]
+        }
+        return ["enabled": enabled, "baseUrl": baseUrl ?? NSNull(), "reason": (o["reason"] as? String) ?? NSNull()]
     }
 
     static let shareKeys = ["id", "itemId", "title", "artist", "createdAt", "expiresAt", "consumedAt", "status"]

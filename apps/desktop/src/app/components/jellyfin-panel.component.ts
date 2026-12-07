@@ -60,6 +60,9 @@ import { isWebPlatform } from '../core/bridge';
               Signed in with a saved session
             }
           </p>
+          @if (shares.directNote(server); as note) {
+            <p class="panel__hint">{{ note }}</p>
+          }
           <div class="server__actions">
             <button type="button" class="btn" [disabled]="jellyfin.busy()" (click)="sync(server.id)">
               <sc-icon name="refresh" /> Sync library
@@ -605,7 +608,10 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.relay.init();
-    void this.shares.ensureLoaded().then(() => this.shares.refresh());
+    void this.shares
+      .ensureLoaded()
+      .then(() => this.shares.probeDirect(true))
+      .then(() => this.shares.refresh());
   }
 
   protected onCodeInput(event: Event): void {

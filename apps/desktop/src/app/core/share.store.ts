@@ -1,9 +1,9 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { isPublicShareHost, relayHostsOf, type JellyfinServerView, type RelayStatus, type ShareLink, type ShareMode, type ShareSummary, type Track } from '@statocyst/contracts';
+import { relayHostsOf, type DirectShareInfo, type JellyfinServerView, type RelayStatus, type ShareLink, type ShareMode, type ShareSummary, type Track } from '@statocyst/contracts';
 import { bridge } from './bridge';
 import { DialogService } from './dialog.service';
 import { JellyfinStore } from './jellyfin.store';
-import { relayFailure } from './relay-messages';
+import { directShareNote, relayFailure } from './relay-messages';
 import { RelayStore } from './relay.store';
 import { ToastStore } from './toast.store';
 
@@ -43,15 +43,29 @@ export interface ShareTarget {
   itemId: string;
 }
 
-/** True when the server URL is https on a public DNS name, so direct sharing could work. */
-export function isDirectCandidate(url: string): boolean {
-  const host = hostOf(url);
-  return host !== null && isPublicShareHost(host);
+/** How long a definitive direct-share answer is trusted before the server is asked again. */
+export const DIRECT_PROBE_TTL_MS = 10 * 60_000;
+/** A forced re-probe (settings panel opened) skips answers fresher than this. */
+const FORCE_FRESH_MS = 5_000;
+
+/**
+ * Applies the one client-side rule to a plugin answer: the link recipients open (baseUrl) must be https. The connection URL
+ * (http, LAN, .local) is not judged; the plugin decides the public address.
+ */
+export function normalizeDirectInfo(info: DirectShareInfo): DirectShareInfo {
+  if (!info.enabled) return info;
+  let https = false;
+  try {
+    https = !!info.baseUrl && new URL(info.baseUrl).protocol === 'https:';
+  } catch {
+    https = false;
+  }
+  return https ? info : { enabled: false, baseUrl: info.baseUrl, reason: 'insecure_public_url' };
 }
 
 /**
  * The menu rule for a Jellyfin track on a connected server. Relay applies when the server is reached through any paired relay
- * host. Otherwise direct applies when the server is https on a public DNS name and its plugin said direct sharing is enabled
+ * host. Otherwise direct applies when its plugin said direct sharing is enabled with an https public address
  * (`directEnabled` holds the host-side server ids that probed true). Relay wins when both apply. Null hides "Share link".
  */
 export function shareTarget(
@@ -66,7 +80,7 @@ export function shareTarget(
   const target = { serverId: track.jellyfinServerId, itemId: track.jellyfinItemId };
   const serverHost = hostOf(server.url)?.toLowerCase();
   if (status && serverHost && relayHostsOf(status).some((h) => h.relayHost === serverHost)) return { mode: 'relay', ...target };
-  if (isDirectCandidate(server.url) && directEnabled.has(track.jellyfinServerId)) return { mode: 'direct', ...target };
+  if (directEnabled.has(track.jellyfinServerId)) return { mode: 'direct', ...target };
   return null;
 }
 
@@ -75,12 +89,14 @@ export function shareTarget(
 export class ShareStore {
 
   /** True when the host bridge can create share links. */
-  readonly supported = computed(() => this.relay.supported() && this.relay.status() !== null && this.hasShares());
+  readonly supported = computed(() => this.hasShares());
   private readonly hasShares = signal(false);
   private readonly hasDirect = signal(false);
-  /** Host-side server ids whose plugin answered DirectShares/Info with enabled. Errors mean not available. */
-  private readonly directIds = signal<ReadonlySet<string>>(new Set());
-  private readonly probed = new Set<string>();
+  /** Definitive DirectShares/Info answers by host-side server id. Failures are never stored, so they are retried. */
+  private readonly directInfo = signal<ReadonlyMap<string, { info: DirectShareInfo; at: number }>>(new Map());
+  /** Host-side server ids whose plugin said direct sharing is enabled. */
+  private readonly directIds = computed<ReadonlySet<string>>(() => new Set([...this.directInfo()].filter(([, v]) => v.info.enabled).map(([id]) => id)));
+  private readonly inflight = new Set<string>();
   readonly shares = signal<ShareRow[]>([]);
   readonly loading = signal(false);
   readonly busy = signal(false);
@@ -96,9 +112,10 @@ export class ShareStore {
   /** Loads relay status and the server list once, so the context menu can decide without waiting. */
   ensureLoaded(): Promise<void> {
     this.ensured ??= (async () => {
-      await Promise.all([this.relay.init(), this.jellyfin.loaded() ? Promise.resolve() : this.jellyfin.init()]);
+      // Sharing depends only on the bridge. A relay status failure means "no relay", never "no sharing".
       this.hasShares.set(typeof bridge().relay?.createShare === 'function');
       this.hasDirect.set(typeof bridge().relay?.directShareInfo === 'function');
+      await Promise.all([Promise.resolve().then(() => this.relay.init()).catch(() => undefined), this.jellyfin.loaded() ? Promise.resolve() : this.jellyfin.init()]);
       await this.probeDirect();
     })().catch(() => undefined);
     return this.ensured;
@@ -110,26 +127,47 @@ export class ShareStore {
     return shareTarget(track, this.jellyfin.servers(), this.relay.status(), this.directIds());
   }
 
-  /** Asks each connected public-HTTPS server once whether its plugin can share directly. Failures are cached as not available. */
-  async probeDirect(): Promise<void> {
+  /**
+   * Asks each connected server whether its plugin can share directly, using the server's stored URL (http and LAN included).
+   * Only definitive answers (an ok result, enabled or not) are cached, for [DIRECT_PROBE_TTL_MS]; errors are retried on the
+   * next call. [force] re-asks answers older than a few seconds, for when the settings panel opens.
+   */
+  async probeDirect(force = false): Promise<void> {
     const info = bridge().relay?.directShareInfo;
     if (typeof info !== 'function') return;
-    const pending = this.jellyfin.servers().filter((s) => s.connected && isDirectCandidate(s.url) && !this.probed.has(this.hostServerId(s)));
+    const now = Date.now();
+    const known = this.directInfo();
+    const pending = this.jellyfin.servers().filter((s) => {
+      if (!s.connected) return false;
+      const id = this.hostServerId(s);
+      if (this.inflight.has(id)) return false;
+      const hit = known.get(id);
+      return !hit || now - hit.at >= (force ? FORCE_FRESH_MS : DIRECT_PROBE_TTL_MS);
+    });
     if (pending.length === 0) return;
-    const found = new Set(this.directIds());
+    const answers = new Map<string, { info: DirectShareInfo; at: number }>();
     await Promise.all(
       pending.map(async (server) => {
         const id = this.hostServerId(server);
-        this.probed.add(id);
+        this.inflight.add(id);
         try {
           const result = await info(id);
-          if (result.ok && result.value.enabled) found.add(id);
+          if (result.ok) answers.set(id, { info: normalizeDirectInfo(result.value), at: Date.now() });
         } catch {
-          // Not available.
+          // Retried on the next probe.
+        } finally {
+          this.inflight.delete(id);
         }
       }),
     );
-    this.directIds.set(found);
+    if (answers.size === 0) return;
+    this.directInfo.set(new Map([...this.directInfo(), ...answers]));
+  }
+
+  /** Why a connected server cannot share directly, as a sentence for the settings panel, or null when it can or is unknown. */
+  directNote(server: JellyfinServerView): string | null {
+    const hit = this.directInfo().get(this.hostServerId(server));
+    return hit && !hit.info.enabled ? directShareNote(hit.info.reason) : null;
   }
 
   /** Connected servers that can share directly, for the Shared links list. */
@@ -140,12 +178,12 @@ export class ShareStore {
   });
 
   /** True when the Shared links panel has anything to show: a relay server or a direct-capable one. */
-  readonly sharingActive = computed(() => this.relayServers().length > 0 || (this.relay.supported() && this.directServers().length > 0));
+  readonly sharingActive = computed(() => this.relayServers().length > 0 || this.directServers().length > 0);
 
   /** The signed-in servers reached through a paired relay host, for the settings list. */
   readonly relayServers = computed(() => {
     const status = this.relay.status();
-    if (!status || !this.supported()) return [];
+    if (!status) return [];
     const hosts = new Set(relayHostsOf(status).map((h) => h.relayHost));
     return this.jellyfin.servers().filter((s) => s.connected && hosts.has(hostOf(s.url)?.toLowerCase() ?? ''));
   });

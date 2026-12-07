@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
 import type { JellyfinServerView, RelayStatus, ShareSummary, Track } from '@statocyst/contracts';
-import { ShareStore, shareTarget } from './share.store';
+import { DIRECT_PROBE_TTL_MS, ShareStore, normalizeDirectInfo, shareTarget } from './share.store';
 
 vi.mock('./podcast-bridge', () => ({ createCapacitorPodcastBridge: vi.fn(() => ({})) }));
 vi.mock('@statocyst/playback-core', () => ({}));
@@ -54,17 +54,19 @@ describe('direct share target', () => {
   const PUBLIC = 'jelly.example.com';
   const pub = (over: Partial<JellyfinServerView> = {}) => server({ url: `https://${PUBLIC}`, ...over });
   const on = new Set(['srv1']);
-  it('applies to a connected public-HTTPS server whose plugin said enabled', () => {
+  it('applies to a connected server whose plugin said enabled, whatever its connection URL', () => {
     expect(shareTarget(track(), [pub()], null, on)).toEqual({ mode: 'direct', serverId: 'srv1', itemId: 'item1' });
     expect(shareTarget(track(), [pub()], status({ paired: false, relayHost: null }), on)).toEqual({ mode: 'direct', serverId: 'srv1', itemId: 'item1' });
   });
-  it('is hidden when not probed enabled, signed out, or the URL is http, an IP or a private name', () => {
+  it('does not judge the connection URL: http and LAN servers get direct once the plugin said enabled', () => {
+    for (const url of [`http://${PUBLIC}`, 'https://192.168.1.5:8920', 'http://nas.local:8096', 'https://jellyfin']) {
+      expect(shareTarget(track(), [pub({ url })], null, on), url).toEqual({ mode: 'direct', serverId: 'srv1', itemId: 'item1' });
+    }
+  });
+  it('is hidden when not probed enabled or signed out', () => {
     expect(shareTarget(track(), [pub()], null)).toBeNull();
     expect(shareTarget(track(), [pub()], null, new Set(['other']))).toBeNull();
     expect(shareTarget(track(), [pub({ connected: false })], null, on)).toBeNull();
-    for (const url of [`http://${PUBLIC}`, 'https://192.168.1.5:8920', 'https://nas.local', 'https://jellyfin']) {
-      expect(shareTarget(track(), [pub({ url })], null, on), url).toBeNull();
-    }
   });
   it('relay wins when both apply', () => {
     expect(shareTarget(track(), [server()], status(), on)).toEqual({ mode: 'relay', serverId: 'srv1', itemId: 'item1' });
@@ -163,6 +165,90 @@ describe('ShareStore', () => {
       store = new ShareStore(relay as any, jellyfin as any, dialogs as any, toasts as any);
       (store as any).hasShares.set(true);
       (store as any).hasDirect.set(true);
+    });
+
+    const info = () => (globalThis as any).window.statocyst.relay.directShareInfo as ReturnType<typeof vi.fn>;
+    const make = (relayOver: Record<string, unknown>, servers = [server({ url: 'http://192.168.1.5:8096' })]) => {
+      const relay = { supported: signal(false), status: signal<RelayStatus | null>(null), init: vi.fn(), ...relayOver };
+      const jellyfin = { servers: signal(servers), loaded: signal(true), init: vi.fn() };
+      const st = new ShareStore(relay as any, jellyfin as any, dialogs as any, toasts as any);
+      return { st, jellyfin };
+    };
+
+    it('shares directly when relay is unsupported or its status throws', async () => {
+      for (const relayOver of [{ supported: signal(false) }, { init: vi.fn().mockRejectedValue(new Error('boom')) }]) {
+        const { st } = make(relayOver);
+        await st.ensureLoaded();
+        expect(st.supported()).toBe(true);
+        expect(st.sharingActive()).toBe(true);
+        expect(st.targetFor(track())).toEqual({ mode: 'direct', serverId: 'srv1', itemId: 'item1' });
+        expect(st.relayServers()).toEqual([]);
+      }
+    });
+
+    it('probes a LAN http server on its stored URL; an http baseUrl is rejected', async () => {
+      const { st } = make({});
+      await st.ensureLoaded();
+      expect(info()).toHaveBeenCalledWith('srv1');
+      expect(st.targetFor(track())?.mode).toBe('direct');
+      info().mockResolvedValue({ ok: true, value: { enabled: true, baseUrl: 'http://pub.example.com', reason: null } });
+      const { st: bad } = make({});
+      await bad.ensureLoaded();
+      expect(bad.targetFor(track())).toBeNull();
+      expect(bad.directNote(server())).toContain('https');
+      expect(normalizeDirectInfo({ enabled: true, baseUrl: 'not a url', reason: null }).enabled).toBe(false);
+    });
+
+    it('retries failed probes and only caches definitive answers', async () => {
+      info().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: false, error: { code: 'missing_token', message: 'x' } });
+      const { st } = make({});
+      (st as any).hasShares.set(true);
+      await st.probeDirect();
+      expect(st.targetFor(track())).toBeNull();
+      await st.probeDirect();
+      expect(info()).toHaveBeenCalledTimes(2);
+      expect(st.targetFor(track())).toBeNull();
+      await st.probeDirect();
+      expect(info()).toHaveBeenCalledTimes(3);
+      expect(st.targetFor(track())?.mode).toBe('direct');
+      await st.probeDirect();
+      expect(info()).toHaveBeenCalledTimes(3);
+    });
+
+    it('re-probes after the TTL, and when forced', async () => {
+      vi.useFakeTimers();
+      try {
+        const { st } = make({});
+        await st.probeDirect();
+        vi.advanceTimersByTime(DIRECT_PROBE_TTL_MS - 1000);
+        await st.probeDirect();
+        expect(info()).toHaveBeenCalledTimes(1);
+        await st.probeDirect(true);
+        expect(info()).toHaveBeenCalledTimes(2);
+        vi.advanceTimersByTime(1000);
+        await st.probeDirect(true);
+        expect(info()).toHaveBeenCalledTimes(2);
+        vi.advanceTimersByTime(DIRECT_PROBE_TTL_MS);
+        await st.probeDirect();
+        expect(info()).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('exposes the disabled reason per server', async () => {
+      info().mockResolvedValue({ ok: true, value: { enabled: false, baseUrl: null, reason: 'no_public_url' } });
+      const { st } = make({});
+      await st.probeDirect();
+      expect(st.targetFor(track())).toBeNull();
+      expect(st.directNote(server())).toContain('Public URL');
+      info().mockResolvedValue({ ok: true, value: { enabled: false, baseUrl: null, reason: 'sharing_disabled' } });
+      await new Promise((r) => setTimeout(r, 0));
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now() + 6000);
+      await st.probeDirect(true);
+      vi.useRealTimers();
+      expect(st.directNote(server())).toContain('turned off');
     });
 
     it('probes once per server and caches the answer', async () => {

@@ -1,4 +1,4 @@
-import { isPublicShareHost, relayHostsOf, type DirectShareInfo, type RelayErrorCode, type RelayResult, type RelayStatus, type ShareLink, type ShareMode, type ShareStatus, type ShareSummary } from '@statocyst/contracts';
+import { relayHostsOf, type DirectShareInfo, type RelayErrorCode, type RelayResult, type RelayStatus, type ShareLink, type ShareMode, type ShareStatus, type ShareSummary } from '@statocyst/contracts';
 import { RelayError } from './errors';
 
 /** What the share client needs from the relay service and the Jellyfin service. */
@@ -104,7 +104,17 @@ export function parseDirectInfo(body: unknown): DirectShareInfo | null {
   if (!b || typeof b !== 'object' || typeof b['enabled'] !== 'boolean') return null;
   const baseUrl = typeof b['baseUrl'] === 'string' ? b['baseUrl'] : null;
   const reason = typeof b['reason'] === 'string' ? b['reason'] : null;
+  // The link recipients open must be https. The connection URL is not judged: the plugin decides the public address.
+  if (b['enabled'] && !isHttps(baseUrl)) return { enabled: false, baseUrl, reason: 'insecure_public_url' };
   return { enabled: b['enabled'], baseUrl, reason };
+}
+
+function isHttps(url: string | null): boolean {
+  try {
+    return !!url && new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 /** Sender side of relay song sharing: calls the plugin's /StatocystRelay/Shares API over the pinned relay connection. */
@@ -162,8 +172,8 @@ export class ShareClient {
     } catch {
       return fail('not_relay_server');
     }
-    if (base.protocol !== 'https:') return fail('not_relay_server');
-    if (direct ? !isPublicShareHost(base.hostname) : !pairedHosts.has(base.hostname.toLowerCase())) return fail('not_relay_server');
+    // Direct: the stored server URL may be http, LAN or .local; the plugin reports the public https address links use.
+    if (direct ? base.protocol !== 'https:' && base.protocol !== 'http:' : base.protocol !== 'https:' || !pairedHosts.has(base.hostname.toLowerCase())) return fail('not_relay_server');
     // Direct: Jellyfin may sit under a base path, so keep it. Relay: the relay host is always the origin.
     const root = direct ? `${base.origin}${base.pathname.replace(/\/+$/, '')}/StatocystRelay/DirectShares` : `${base.origin}/StatocystRelay/Shares`;
     const url = `${root}${suffix}`;
