@@ -42,6 +42,31 @@ data class RelayIdentity(
     }
 }
 
+/** Serialisation of the stored identity set, kept free of Android types so it can be unit tested. */
+object RelayIdentities {
+    /**
+     * The stored identities, most recently paired first, one per host. [listJson] is the multi-host record; [legacyJson] is the
+     * single-identity record written before multi-host support, used only when no list has been saved yet. The migrated entry
+     * keeps its Keystore alias.
+     */
+    fun parse(listJson: String?, legacyJson: String?): List<RelayIdentity> {
+        val parsed = if (listJson != null) {
+            try {
+                val arr = org.json.JSONArray(listJson)
+                (0 until arr.length()).mapNotNull { RelayIdentity.fromJson(arr.optString(it)) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            listOfNotNull(legacyJson?.let(RelayIdentity::fromJson))
+        }
+        return parsed.distinctBy { it.relayHost.lowercase() }
+    }
+
+    fun serialize(identities: List<RelayIdentity>): String =
+        org.json.JSONArray().also { arr -> identities.forEach { arr.put(it.toJson()) } }.toString()
+}
+
 /** Identity persistence in EncryptedSharedPreferences. Fails closed: with no usable encrypted store a pairing is refused, never saved in the clear. */
 class RelayStore(private val context: Context) {
     private val lock = Any()
@@ -74,22 +99,29 @@ class RelayStore(private val context: Context) {
 
     fun canSave(): Boolean = open() != null
 
-    fun load(): RelayIdentity? = open()?.getString(KEY, null)?.let(RelayIdentity::fromJson)
+    /** Every stored identity, most recently paired first. A legacy single-identity record loads as a one-entry list. */
+    fun load(): List<RelayIdentity> {
+        val p = open() ?: return emptyList()
+        return RelayIdentities.parse(p.getString(KEY_LIST, null), p.getString(KEY, null))
+    }
 
-    fun save(identity: RelayIdentity) {
+    /** Replaces the stored set (and drops the legacy record). An empty set clears the store. */
+    fun save(identities: List<RelayIdentity>) {
         val p = open() ?: throw RelayError("storage_unavailable", "No secure credential storage is available, so the pairing cannot be saved.")
-        if (!p.edit().putString(KEY, identity.toJson()).commit()) {
-            throw RelayError("storage_unavailable", "The pairing could not be saved.")
-        }
+        val ok = if (identities.isEmpty()) p.edit().remove(KEY_LIST).remove(KEY).commit()
+        else p.edit().putString(KEY_LIST, RelayIdentities.serialize(identities)).remove(KEY).commit()
+        if (!ok) throw RelayError("storage_unavailable", "The pairing could not be saved.")
     }
 
     fun clear() {
-        open()?.edit()?.remove(KEY)?.commit()
+        open()?.edit()?.remove(KEY_LIST)?.remove(KEY)?.commit()
     }
 
     private companion object {
         const val NAME = "statocyst_relay_identity"
+        /** Legacy single-identity record; read for migration, removed on the next save. */
         const val KEY = "identity"
+        const val KEY_LIST = "identities"
         const val TAG = "RelayStore"
     }
 }

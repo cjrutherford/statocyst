@@ -13,8 +13,8 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 /**
- * The single place that decides whether a request goes over the paired relay's pinned mTLS or the normal path.
- * Only https URLs whose host equals the paired relay host are routed; every other URL is untouched, so the
+ * The single place that decides whether a request goes over a paired relay's pinned mTLS or the normal path.
+ * Only https URLs whose host equals a paired relay host are routed, each over that host's own identity; every other URL is untouched, so the
  * client certificate cannot reach another host. Never installs a global default (HttpsURLConnection.setDefault*).
  */
 object RelayRouting {
@@ -29,8 +29,12 @@ object RelayRouting {
         }
     }
 
+    /** The paired host (from [paired]) that [url] addresses over https, or null. Pure, for tests. */
+    fun selectHost(paired: Collection<String>, url: String?): String? = paired.firstOrNull { matches(it, url) }
+
+    /** The pinned config for the paired relay host [url] addresses, or null (not https, or no identity for that host). */
     fun configFor(url: String?): RelayTls.Config? {
-        val cfg = RelayService.config() ?: return null
+        val cfg = RelayService.configForUrl(url) ?: return null
         return if (matches(cfg.host, url)) cfg else null
     }
 
