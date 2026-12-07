@@ -2,6 +2,7 @@ package net.christopherrutherford.statocyst.relay
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,13 +76,25 @@ class RelaySharesTest {
         assertEquals("tls_failed", code(RelayShares.transportError(java.io.IOException("w", RelayError("tls_failed", "t")))))
     }
 
-    @Test fun directBaseOnlyForPublicHttps() {
+    @Test fun directBaseAcceptsAnyStoredHttpUrl() {
         assertEquals("https://jelly.example.com", RelayShares.directBase("https://Jelly.Example.com/"))
         assertEquals("https://jelly.example.com:8920/jf", RelayShares.directBase("https://jelly.example.com:8920/jf/"))
-        for (bad in listOf("http://jelly.example.com", "https://192.168.1.5", "https://nas.local", "https://jellyfin", "https://localhost:8096", "https://1.2.3.4.5", "https://a_b.example.com")) {
+        assertEquals("http://192.168.1.5:8096", RelayShares.directBase("http://192.168.1.5:8096/"))
+        assertEquals("http://nas.local:8096/jf", RelayShares.directBase("http://nas.local:8096/jf/"))
+        assertEquals("https://jellyfin", RelayShares.directBase("https://jellyfin"))
+        for (bad in listOf("ftp://jelly.example.com", "jelly.example.com", "file:///x", "")) {
             assertNull(bad, RelayShares.directBase(bad))
         }
         assertNull(RelayShares.directBase(null))
+    }
+
+    @Test fun infoRequiresHttpsPublicBaseUrl() {
+        val http = RelayShares.interpret("info", 200, """{"enabled":true,"baseUrl":"http://j.example.com","reason":null}""", true).getJSONObject("value")
+        assertFalse(http.getBoolean("enabled")); assertEquals("insecure_public_url", http.getString("reason"))
+        val none = RelayShares.interpret("info", 200, """{"enabled":true,"baseUrl":null,"reason":null}""", true).getJSONObject("value")
+        assertFalse(none.getBoolean("enabled"))
+        val off = RelayShares.interpret("info", 200, """{"enabled":false,"baseUrl":null,"reason":"no_public_url"}""", true).getJSONObject("value")
+        assertFalse(off.getBoolean("enabled")); assertEquals("no_public_url", off.getString("reason"))
     }
 
     @Test fun directErrorsAndInfo() {

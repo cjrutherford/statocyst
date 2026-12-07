@@ -137,3 +137,17 @@ export function formatPairingCode(raw: string): string {
   return cleaned.length > 4 ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}` : cleaned;
 }
 
+
+/** Per-server sentence for a plugin's DirectShares/Info `reason` when direct sharing is not enabled. */
+export function directShareNote(reason: string | null): string {
+  switch (reason) {
+    case 'no_public_url':
+      return 'Song sharing: set a Public URL in the Statocyst Relay plugin settings.';
+    case 'sharing_disabled':
+      return 'Song sharing is turned off in the plugin.';
+    case 'insecure_public_url':
+      return 'Song sharing: the plugin Public URL must be https.';
+    default:
+      return 'Song sharing is not available on this server.';
+  }
+}

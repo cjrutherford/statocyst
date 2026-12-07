@@ -52,13 +52,17 @@ object RelayShares {
         return PRIVATE_SUFFIXES.none { host.endsWith(it) }
     }
 
-    /** `https://host[:port][/basepath]` of [serverUrl] when it is https on a public DNS name, else null. */
+    /**
+     * `scheme://host[:port][/basepath]` of the stored [serverUrl] when it is http or https, else null. Any connected server
+     * (LAN, .local, http) may be asked; the plugin decides the public address and [parseInfo] requires that to be https.
+     */
     fun directBase(serverUrl: String?): String? {
         if (serverUrl == null) return null
         return try {
             val u = URI(serverUrl)
-            if (u.scheme.equals("https", true) && isPublicHost(u.host)) {
-                "https://" + u.host.lowercase() + (if (u.port == -1) "" else ":" + u.port) + (u.rawPath ?: "").trimEnd('/')
+            val scheme = u.scheme?.lowercase()
+            if ((scheme == "https" || scheme == "http") && !u.host.isNullOrEmpty()) {
+                scheme + "://" + u.host.lowercase() + (if (u.port == -1) "" else ":" + u.port) + (u.rawPath ?: "").trimEnd('/')
             } else null
         } catch (_: Exception) {
             null
@@ -169,6 +173,11 @@ object RelayShares {
             val enabled = o.opt("enabled") as? Boolean ?: return failure("protocol_error")
             val baseUrl = o.opt("baseUrl").let { if (it is String) it else JSONObject.NULL }
             val reason = o.opt("reason").let { if (it is String) it else JSONObject.NULL }
+            // The link recipients open must be https; the connection URL is not judged.
+            val https = try { baseUrl is String && URI(baseUrl).scheme.equals("https", true) } catch (_: Exception) { false }
+            if (enabled && !https) {
+                return success(JSONObject().put("enabled", false).put("baseUrl", baseUrl).put("reason", "insecure_public_url"))
+            }
             return success(JSONObject().put("enabled", enabled).put("baseUrl", baseUrl).put("reason", reason))
         } catch (_: Exception) {
             return failure("protocol_error")

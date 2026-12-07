@@ -51,10 +51,12 @@ final class SharesAndIdentityTests: XCTestCase {
         XCTAssertEqual(RelayIdentity.statusDictionary(id)["relayHost"] as? String, "a.b")
     }
 
-    func testDirectBaseOnlyForPublicHttps() {
+    func testDirectBaseAcceptsAnyStoredHttpUrl() {
         XCTAssertEqual(RelayShares.directBase(serverUrl: "https://Jelly.Example.com/"), "https://jelly.example.com")
         XCTAssertEqual(RelayShares.directBase(serverUrl: "https://jelly.example.com:8920/jf/"), "https://jelly.example.com:8920/jf")
-        for bad in ["http://jelly.example.com", "https://192.168.1.5", "https://nas.local", "https://jellyfin", "https://localhost:8096", "https://1.2.3.4.5"] {
+        XCTAssertEqual(RelayShares.directBase(serverUrl: "http://192.168.1.5:8096/"), "http://192.168.1.5:8096")
+        XCTAssertEqual(RelayShares.directBase(serverUrl: "http://nas.local:8096/jf/"), "http://nas.local:8096/jf")
+        for bad in ["ftp://jelly.example.com", "jelly.example.com", ""] {
             XCTAssertNil(RelayShares.directBase(serverUrl: bad), bad)
         }
         XCTAssertNil(RelayShares.directBase(serverUrl: nil))
@@ -69,5 +71,8 @@ final class SharesAndIdentityTests: XCTestCase {
         XCTAssertEqual(info?["enabled"] as? Bool, true)
         XCTAssertEqual(info?["baseUrl"] as? String, "https://j.example.com")
         XCTAssertNil(RelayShares.normalizeInfo(Data(#"{"enabled":"yes"}"#.utf8)))
+        let insecure = RelayShares.normalizeInfo(Data(#"{"enabled":true,"baseUrl":"http://j.example.com","reason":null}"#.utf8))
+        XCTAssertEqual(insecure?["enabled"] as? Bool, false)
+        XCTAssertEqual(insecure?["reason"] as? String, "insecure_public_url")
     }
 }

@@ -152,11 +152,26 @@ describe('ShareClient', () => {
       ]);
     });
 
-    it('refuses non-public or non-https servers without calling out', async () => {
-      const f = vi.fn();
-      for (const serverUrl of ['http://jelly.example.com', 'https://192.168.1.5', 'https://nas.local', 'https://jellyfin']) {
-        expect(await makeDirect(f, { server: { serverUrl, token: 't' } }).listShares('srv', 'direct'), serverUrl).toMatchObject({ ok: false });
+    it('probes LAN and http servers on their stored URL and trusts the plugin answer', async () => {
+      for (const serverUrl of ['http://jelly.example.com', 'https://192.168.1.5:8920', 'http://nas.local:8096/jf/', 'https://jellyfin']) {
+        const f = vi.fn().mockResolvedValue(json(200, { enabled: true, baseUrl: 'https://pub.example.com', reason: null }));
+        const r = await makeDirect(f, { server: { serverUrl, token: 't' } }).directShareInfo('srv');
+        expect(r, serverUrl).toEqual({ ok: true, value: { enabled: true, baseUrl: 'https://pub.example.com', reason: null } });
+        expect(f.mock.calls[0][0]).toBe(`${new URL(serverUrl).origin}${new URL(serverUrl).pathname.replace(/\/+$/, '')}/StatocystRelay/DirectShares/Info`);
+        expect(f.mock.calls[0][1].redirect).toBe('error');
       }
+    });
+
+    it('rejects an enabled answer whose public baseUrl is not https, and surfaces disabled reasons', async () => {
+      const info = (body: unknown) => makeDirect(vi.fn().mockResolvedValue(json(200, body))).directShareInfo('srv');
+      expect(await info({ enabled: true, baseUrl: 'http://pub.example.com', reason: null })).toMatchObject({ ok: true, value: { enabled: false, reason: 'insecure_public_url' } });
+      expect(await info({ enabled: true, baseUrl: null, reason: null })).toMatchObject({ ok: true, value: { enabled: false } });
+      expect(await info({ enabled: false, baseUrl: null, reason: 'no_public_url' })).toEqual({ ok: true, value: { enabled: false, baseUrl: null, reason: 'no_public_url' } });
+    });
+
+    it('refuses non-http(s) schemes and bad modes without calling out', async () => {
+      const f = vi.fn();
+      expect(await makeDirect(f, { server: { serverUrl: 'ftp://jelly.example.com', token: 't' } }).listShares('srv', 'direct')).toMatchObject({ ok: false });
       expect(await makeDirect(f).listShares('srv', 'bogus')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
       expect(f).not.toHaveBeenCalled();
     });
