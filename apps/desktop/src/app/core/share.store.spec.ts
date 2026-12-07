@@ -7,9 +7,13 @@ vi.mock('./podcast-bridge', () => ({ createCapacitorPodcastBridge: vi.fn(() => (
 vi.mock('@statocyst/playback-core', () => ({}));
 
 const HOST = 'abcde12345.tunnel.example.org';
+const hostEntry = (relayHost: string) => ({ relayHost, deviceId: 'd', deviceName: 'n', pluginSpkiSha256: 'a', pairedAt: null, certNotAfter: null });
 const status = (over: Partial<RelayStatus> = {}): RelayStatus => ({
+  hosts: over.paired === false ? [] : [hostEntry(HOST)],
   paired: true, relayHost: HOST, deviceId: 'd', deviceName: 'n', pluginSpkiSha256: 'a', pairedAt: null, certNotAfter: null, ...over,
 });
+const HOST2 = 'fghij67890.tunnel.example.org';
+const two = (): RelayStatus => status({ hosts: [hostEntry(HOST), hostEntry(HOST2)] });
 const server = (over: Partial<JellyfinServerView> = {}): JellyfinServerView => ({
   id: 'srv1', url: `https://${HOST}`, name: 'Home', jellyfinId: 'jf1', version: null, connected: true, userName: 'u', ...over,
 });
@@ -21,6 +25,12 @@ const track = (over: Partial<Track> = {}): Track => ({
 describe('share menu visibility rule', () => {
   it('shows for a Jellyfin track on the paired relay server', () => {
     expect(shareTarget(track(), [server()], status())).toEqual({ mode: 'relay', serverId: 'srv1', itemId: 'item1' });
+  });
+  it('matches any of several paired relay hosts', () => {
+    const other = server({ id: 'srv2', url: `https://${HOST2.toUpperCase()}`, jellyfinId: 'jf2' });
+    expect(shareTarget(track(), [server(), other], two())).toEqual({ mode: 'relay', serverId: 'srv1', itemId: 'item1' });
+    expect(shareTarget(track({ jellyfinServerId: 'srv2' }), [server(), other], two())).toEqual({ mode: 'relay', serverId: 'srv2', itemId: 'item1' });
+    expect(shareTarget(track({ jellyfinServerId: 'srv2' }), [server(), other], status())).toBeNull();
   });
   it('matches the Capacitor native id (the Jellyfin id)', () => {
     expect(shareTarget(track({ jellyfinServerId: 'jf1' }), [server({ id: 'entry' })], status())).toEqual({ mode: 'relay', serverId: 'jf1', itemId: 'item1' });
@@ -119,7 +129,7 @@ describe('ShareStore', () => {
   it('lists shares for the relay server and revokes (a vanished link counts as revoked)', async () => {
     await store.refresh();
     expect(relayApi.listShares).toHaveBeenCalledWith('srv1');
-    expect(store.shares()).toEqual([{ ...row, mode: 'relay' }]);
+    expect(store.shares()).toEqual([{ ...row, mode: 'relay', serverId: 'srv1', serverName: 'Home' }]);
     relayApi.deleteShare.mockResolvedValueOnce({ ok: false, error: { code: 'not_found', message: 'x' } });
     await store.revoke('a');
     expect(relayApi.deleteShare).toHaveBeenCalledWith('srv1', 'a');
@@ -127,6 +137,20 @@ describe('ShareStore', () => {
     relayApi.deleteShare.mockResolvedValueOnce({ ok: false, error: { code: 'unreachable', message: 'x' } });
     await store.revoke('a');
     expect(toasts.error).toHaveBeenCalled();
+  });
+
+  it('lists and revokes shares per relayed server', async () => {
+    const other = server({ id: 'srv2', url: `https://${HOST2}`, name: 'Cabin', jellyfinId: 'jf2' });
+    (store as any).relay.status.set(two());
+    (store as any).jellyfin.servers.set([server(), other]);
+    relayApi.listShares.mockImplementation(async (id: string) => ({ ok: true, value: [{ ...row, id: `s-${id}` }] }));
+    await store.refresh();
+    expect(relayApi.listShares.mock.calls.map((c) => c[0])).toEqual(['srv1', 'srv2']);
+    expect(store.shares().map((r) => [r.id, r.serverName])).toEqual([['s-srv1', 'Home'], ['s-srv2', 'Cabin']]);
+    relayApi.deleteShare.mockResolvedValue({ ok: true, value: null });
+    await store.revoke('s-srv2');
+    expect(relayApi.deleteShare).toHaveBeenCalledWith('srv2', 's-srv2');
+    expect(store.targetFor(track({ jellyfinServerId: 'srv2' }))).toMatchObject({ mode: 'relay', serverId: 'srv2' });
   });
 
   describe('direct mode', () => {
@@ -162,7 +186,7 @@ describe('ShareStore', () => {
       relayApi.listShares.mockResolvedValue({ ok: true, value: [direct] });
       await store.refresh();
       expect(relayApi.listShares).toHaveBeenCalledWith('srv1', 'direct');
-      expect(store.shares()).toEqual([{ ...direct, mode: 'direct' }]);
+      expect(store.shares()).toEqual([{ ...direct, mode: 'direct', serverId: 'srv1', serverName: 'Home' }]);
       relayApi.deleteShare.mockResolvedValue({ ok: true, value: null });
       await store.revoke('d1', 'direct');
       expect(relayApi.deleteShare).toHaveBeenCalledWith('srv1', 'd1', 'direct');

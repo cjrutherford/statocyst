@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -40,7 +40,7 @@ describe('strictCodec', () => {
     try {
       const store = new RelayStore({ path: join(dir, 'relay.json'), codec: strictCodec(okCodec, () => 'basic_text') });
       await expect(
-        store.save({ relayHost: 'a.example', keyPem: 'K', certDer: 'C', pluginSpkiSha256: 'ab' } as never),
+        store.save([{ relayHost: 'a.example', keyPem: 'K', certDer: 'C', pluginSpkiSha256: 'ab' } as never]),
       ).rejects.toMatchObject({ code: 'storage_unavailable' });
       expect(await store.canSave()).toBe(false);
     } finally {
@@ -57,11 +57,11 @@ describe('RelayStore plaintext mode', () => {
     try {
       const codec = { ...okCodec, isAvailable: async () => false };
       const path = join(dir, 'relay.json');
-      await expect(new RelayStore({ path, codec }).save(identity)).rejects.toMatchObject({ code: 'storage_unavailable' });
-      await new RelayStore({ path, codec, allowPlaintext: true }).save(identity);
+      await expect(new RelayStore({ path, codec }).save([identity])).rejects.toMatchObject({ code: 'storage_unavailable' });
+      await new RelayStore({ path, codec, allowPlaintext: true }).save([identity]);
       expect(await readFile(path, 'utf8')).toContain('"plain":true');
       // A plaintext file is ignored by a store that does not allow plaintext (e.g. a packaged build).
-      expect(await new RelayStore({ path, codec }).load()).toBeNull();
+      expect(await new RelayStore({ path, codec }).load()).toEqual([]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -77,6 +77,70 @@ describe('devOverrides', () => {
   it('applies the resolver when not packaged', () => {
     const o = devOverrides({ STATOCYST_RELAY_RESOLVE: 'a.example=127.0.0.1' } as NodeJS.ProcessEnv, false);
     expect(typeof o.lookup).toBe('function');
+  });
+});
+
+describe('RelayStore multi-host', () => {
+  const mk = (relayHost: string) => ({ relayHost, keyPem: 'K', certDer: 'C', pluginSpkiSha256: 'ab' }) as never;
+
+  it('round-trips several identities in order and drops duplicate hosts', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-multi-'));
+    try {
+      const store = new RelayStore({ path: join(dir, 'relay.json'), codec: okCodec });
+      await store.save([mk('a.example'), mk('b.example'), mk('a.example')]);
+      expect((await store.load()).map((i) => i.relayHost)).toEqual(['a.example', 'b.example']);
+      await store.save([]);
+      expect(await store.load()).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates a legacy v1 single-identity file into a one-entry list', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-legacy-'));
+    try {
+      const path = join(dir, 'relay.json');
+      const legacy = await okCodec.encrypt(JSON.stringify(mk('old.example')));
+      await writeFile(path, JSON.stringify({ v: 1, data: legacy }));
+      const store = new RelayStore({ path, codec: okCodec });
+      expect((await store.load()).map((i) => i.relayHost)).toEqual(['old.example']);
+      await store.save([...(await store.load()), mk('new.example')]);
+      expect(JSON.parse(await readFile(path, 'utf8')).v).toBe(2);
+      expect((await store.load()).map((i) => i.relayHost)).toEqual(['old.example', 'new.example']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('RelayService multi-host', () => {
+  const mk = (relayHost: string) => ({ relayHost, deviceId: `d-${relayHost}`, deviceName: 'n', keyPem: 'K', certDer: 'C', caCertDer: 'CA', pluginSpkiSha256: 'ab', pairedAt: 'p', certNotAfter: 'c' }) as never;
+
+  it('reports every host, mirrors the first at top level, and unpairs per host or all', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-svc-'));
+    try {
+      const store = new RelayStore({ path: join(dir, 'relay.json'), codec: okCodec });
+      await store.save([mk('a.example'), mk('b.example')]);
+      const service = new RelayService({ store });
+      await service.init();
+      expect(service.status()).toMatchObject({ paired: true, relayHost: 'a.example', hosts: [{ relayHost: 'a.example' }, { relayHost: 'b.example' }] });
+      expect(service.fetchFor('https://b.example/x')).not.toBeNull();
+      expect(service.fetchFor('https://B.example/x')).not.toBeNull();
+      expect(service.fetchFor('https://c.example/x')).toBeNull();
+      expect(service.fetchFor('http://a.example/x')).toBeNull();
+
+      const afterOne = await service.unpair('a.example');
+      expect(afterOne.hosts.map((h) => h.relayHost)).toEqual(['b.example']);
+      expect(service.fetchFor('https://a.example/x')).toBeNull();
+      expect((await store.load()).map((i) => i.relayHost)).toEqual(['b.example']);
+      expect((await service.unpair('unknown.example')).hosts).toHaveLength(1);
+
+      const cleared = await service.unpair();
+      expect(cleared).toMatchObject({ paired: false, hosts: [] });
+      expect(await store.load()).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -118,10 +118,22 @@ describe('runAccountSetup', () => {
     expect(results[0].status).toBe('error');
     expect(d.pairOt).not.toHaveBeenCalled();
   });
-  it('pairs one relayed server at a time (single identity)', async () => {
-    const d = deps({ relay: { status: async () => ({ paired: true, relayHost: 'zzzzz00000.tunnel.relay.statocyst.app' }) as never, pairOt: vi.fn() } });
+  it('pairs every connector even when the device is already paired with another host', async () => {
+    const d = deps({ relay: { status: async () => ({ paired: true, relayHost: 'zzzzz00000.tunnel.relay.statocyst.app', hosts: [{ relayHost: 'zzzzz00000.tunnel.relay.statocyst.app' }] }) as never, pairOt: undefined } });
+    (d.base.relay as any).pairOt = d.pairOt;
     const results = await runAccountSetup(d.base as never);
-    expect(results.every((r) => r.status === 'needs-manual')).toBe(true);
+    expect(results.map((r) => r.status)).toEqual(['paired', 'paired']);
+    expect(d.pairOt.mock.calls.map((c) => c[0])).toEqual(['abcde12345.tunnel.relay.statocyst.app', 'fghij67890.tunnel.relay.statocyst.app']);
+    expect(d.added).toHaveLength(2);
+  });
+  it('skips a listed server whose host is one of several paired hosts', async () => {
+    const hosts = ['abcde12345', 'fghij67890'].map((id) => ({ relayHost: `${id}.tunnel.relay.statocyst.app` }));
+    const d = deps({
+      servers: () => hosts.map((h) => server(`https://${h.relayHost}/`)),
+      relay: { status: async () => ({ paired: true, relayHost: hosts[1].relayHost, hosts }) as never, pairOt: vi.fn() },
+    });
+    const results = await runAccountSetup(d.base as never);
+    expect(results.map((r) => r.status)).toEqual(['skipped', 'skipped']);
   });
   it('adds the server and asks for manual pairing where OT pairing is unavailable (web, iOS)', async () => {
     const d = deps({ relay: undefined });

@@ -441,16 +441,43 @@ export interface RelayError {
 
 export type RelayResult<T> = { ok: true; value: T } | { ok: false; error: RelayError };
 
-/** What the renderer may know about the paired relay. Never includes key material. */
-export interface RelayStatus {
-  paired: boolean;
-  relayHost: string | null;
-  deviceId: string | null;
+/** One paired relay host. Never includes key material. */
+export interface RelayHostStatus {
+  /** Lowercased relay host; the key every request path selects the identity by. */
+  relayHost: string;
+  deviceId: string;
   deviceName: string | null;
   /** Hex SHA-256 of the pinned plugin identity key. */
   pluginSpkiSha256: string | null;
   pairedAt: string | null;
   certNotAfter: string | null;
+}
+
+/** What the renderer may know about the paired relays. Never includes key material. */
+export interface RelayStatus {
+  /** Every paired relay host, most recently paired first. Hosts that predate multi-host support may omit it; use `relayHostsOf`. */
+  hosts: RelayHostStatus[];
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  paired: boolean;
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  relayHost: string | null;
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  deviceId: string | null;
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  deviceName: string | null;
+  /** Hex SHA-256 of the pinned plugin identity key. @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  pluginSpkiSha256: string | null;
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  pairedAt: string | null;
+  /** @deprecated Mirrors `hosts[0]`. Use `hosts`. */
+  certNotAfter: string | null;
+}
+
+/** The paired hosts of a status, deriving them from the top-level fields when a host omits `hosts`. */
+export function relayHostsOf(status: Pick<RelayStatus, 'paired' | 'relayHost' | 'deviceId' | 'deviceName' | 'pluginSpkiSha256' | 'pairedAt' | 'certNotAfter'> & { hosts?: RelayHostStatus[] }): RelayHostStatus[] {
+  if (status.hosts) return status.hosts;
+  if (!status.paired || !status.relayHost) return [];
+  return [{ relayHost: status.relayHost.toLowerCase(), deviceId: status.deviceId ?? '', deviceName: status.deviceName, pluginSpkiSha256: status.pluginSpkiSha256, pairedAt: status.pairedAt, certNotAfter: status.certNotAfter }];
 }
 
 /** A freshly created share link. The plugin returns `url` only once. */
@@ -490,7 +517,8 @@ export interface ShareSummary {
 export interface RelayBridge {
   pair(host: string, code: string, deviceName: string): Promise<RelayResult<RelayStatus>>;
   status(): Promise<RelayStatus>;
-  unpair(): Promise<RelayStatus>;
+  /** Removes one host's pairing; with no host, removes every pairing. */
+  unpair(host?: string): Promise<RelayStatus>;
   /**
    * Pairs through the signed-in Statocyst account instead of a code (pairing assertion bound to the TLS exporter). `connectorId` is
    * the tunnel id from `/v1/me/connectors`. Absent on hosts that cannot pair this way.

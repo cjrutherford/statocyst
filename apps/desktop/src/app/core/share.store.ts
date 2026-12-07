@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { isPublicShareHost, type JellyfinServerView, type RelayStatus, type ShareLink, type ShareMode, type ShareSummary, type Track } from '@statocyst/contracts';
+import { isPublicShareHost, relayHostsOf, type JellyfinServerView, type RelayStatus, type ShareLink, type ShareMode, type ShareSummary, type Track } from '@statocyst/contracts';
 import { bridge } from './bridge';
 import { DialogService } from './dialog.service';
 import { JellyfinStore } from './jellyfin.store';
@@ -34,6 +34,9 @@ export function serverForTrack(track: Track, servers: JellyfinServerView[]): Jel
   return servers.find((s) => s.id === id) ?? servers.find((s) => s.jellyfinId === id) ?? null;
 }
 
+/** A share with the server it lives on, so the list can group per server and revoke against the right one. */
+export type ShareRow = ShareSummary & { serverId: string; serverName: string };
+
 export interface ShareTarget {
   mode: ShareMode;
   serverId: string;
@@ -47,7 +50,7 @@ export function isDirectCandidate(url: string): boolean {
 }
 
 /**
- * The menu rule for a Jellyfin track on a connected server. Relay applies when the server is reached through the paired relay
+ * The menu rule for a Jellyfin track on a connected server. Relay applies when the server is reached through any paired relay
  * host. Otherwise direct applies when the server is https on a public DNS name and its plugin said direct sharing is enabled
  * (`directEnabled` holds the host-side server ids that probed true). Relay wins when both apply. Null hides "Share link".
  */
@@ -61,7 +64,8 @@ export function shareTarget(
   const server = serverForTrack(track, servers);
   if (!server || !server.connected) return null;
   const target = { serverId: track.jellyfinServerId, itemId: track.jellyfinItemId };
-  if (status?.paired && status.relayHost && hostOf(server.url) === status.relayHost) return { mode: 'relay', ...target };
+  const serverHost = hostOf(server.url)?.toLowerCase();
+  if (status && serverHost && relayHostsOf(status).some((h) => h.relayHost === serverHost)) return { mode: 'relay', ...target };
   if (isDirectCandidate(server.url) && directEnabled.has(track.jellyfinServerId)) return { mode: 'direct', ...target };
   return null;
 }
@@ -77,7 +81,7 @@ export class ShareStore {
   /** Host-side server ids whose plugin answered DirectShares/Info with enabled. Errors mean not available. */
   private readonly directIds = signal<ReadonlySet<string>>(new Set());
   private readonly probed = new Set<string>();
-  readonly shares = signal<ShareSummary[]>([]);
+  readonly shares = signal<ShareRow[]>([]);
   readonly loading = signal(false);
   readonly busy = signal(false);
 
@@ -136,13 +140,14 @@ export class ShareStore {
   });
 
   /** True when the Shared links panel has anything to show: a relay server or a direct-capable one. */
-  readonly sharingActive = computed(() => this.relayServer() !== null || (this.relay.supported() && this.directServers().length > 0));
+  readonly sharingActive = computed(() => this.relayServers().length > 0 || (this.relay.supported() && this.directServers().length > 0));
 
-  /** The signed-in server reached through the paired relay, for the settings list. */
-  readonly relayServer = computed(() => {
-    const host = this.relay.status()?.relayHost;
-    if (!host || !this.supported()) return null;
-    return this.jellyfin.servers().find((s) => s.connected && hostOf(s.url) === host) ?? null;
+  /** The signed-in servers reached through a paired relay host, for the settings list. */
+  readonly relayServers = computed(() => {
+    const status = this.relay.status();
+    if (!status || !this.supported()) return [];
+    const hosts = new Set(relayHostsOf(status).map((h) => h.relayHost));
+    return this.jellyfin.servers().filter((s) => s.connected && hosts.has(hostOf(s.url)?.toLowerCase() ?? ''));
   });
 
   /** The id the host knows a server by: Capacitor's native storage uses the Jellyfin id, the desktop the entry id. */
@@ -217,11 +222,7 @@ export class ShareStore {
 
   /** Where each kind of share lives: the relay server for relay links, every direct-capable server for direct links. */
   private serversFor(mode: ShareMode): JellyfinServerView[] {
-    if (mode === 'relay') {
-      const server = this.relayServer();
-      return server ? [server] : [];
-    }
-    return this.directServers();
+    return mode === 'relay' ? this.relayServers() : this.directServers();
   }
 
   async refresh(): Promise<void> {
@@ -241,15 +242,14 @@ export class ShareStore {
     }
     this.loading.set(true);
     try {
-      const out: ShareSummary[] = [];
+      const out: ShareRow[] = [];
       let failed: { code: string } | null = null;
       for (const { mode, server } of jobs) {
         const serverId = this.hostServerId(server);
         const result = mode === 'relay' ? await api.listShares(serverId) : await api.listShares(serverId, 'direct');
         if (result.ok) {
           for (const row of result.value) {
-            out.push({ ...row, mode });
-            this.serverOf.set(`${mode}:${row.id}`, serverId);
+            out.push({ ...row, mode, serverId, serverName: server.name });
           }
         } else failed ??= result.error;
       }
@@ -262,13 +262,12 @@ export class ShareStore {
       this.loading.set(false);
     }
   }
-  private readonly serverOf = new Map<string, string>();
 
-  async revoke(id: string, mode: ShareMode = 'relay'): Promise<void> {
+  async revoke(id: string, mode: ShareMode = 'relay', serverId?: string): Promise<void> {
     const api = bridge().relay;
-    const serverId = this.serverOf.get(`${mode}:${id}`) ?? this.serversFor(mode).map((s) => this.hostServerId(s))[0];
-    if (!serverId || !api?.deleteShare) return;
-    const result = mode === 'relay' ? await api.deleteShare(serverId, id) : await api.deleteShare(serverId, id, 'direct');
+    const target = serverId ?? this.shares().find((r) => r.id === id && r.mode === mode)?.serverId ?? this.serversFor(mode).map((s) => this.hostServerId(s))[0];
+    if (!target || !api?.deleteShare) return;
+    const result = mode === 'relay' ? await api.deleteShare(target, id) : await api.deleteShare(target, id, 'direct');
     // A link that is already gone counts as revoked.
     if (result.ok || result.error.code === 'not_found') {
       this.toasts.push('Link revoked');

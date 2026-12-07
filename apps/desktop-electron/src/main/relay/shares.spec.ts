@@ -4,10 +4,11 @@ import { RelayError } from './errors';
 import { ShareClient } from './shares';
 
 const paired: RelayStatus = {
+  hosts: [{ relayHost: 'abcde12345.tunnel.example.org', deviceId: 'd', deviceName: 'n', pluginSpkiSha256: 'a'.repeat(64), pairedAt: null, certNotAfter: null }],
   paired: true, relayHost: 'abcde12345.tunnel.example.org', deviceId: 'd', deviceName: 'n',
   pluginSpkiSha256: 'a'.repeat(64), pairedAt: null, certNotAfter: null,
 };
-const unpaired: RelayStatus = { ...paired, paired: false, relayHost: null };
+const unpaired: RelayStatus = { ...paired, hosts: [], paired: false, relayHost: null };
 const relayServer = { serverUrl: 'https://abcde12345.tunnel.example.org', token: 'tok' };
 
 function make(fetchImpl: ReturnType<typeof vi.fn>, opts: { status?: RelayStatus; server?: typeof relayServer | null } = {}) {
@@ -51,6 +52,20 @@ describe('ShareClient', () => {
     expect(await make(f, { server: { serverUrl: 'http://abcde12345.tunnel.example.org', token: 't' } }).listShares('srv'))
       .toMatchObject({ ok: false, error: { code: 'not_relay_server' } });
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it('selects by server host across several paired relays and refuses unpaired ones', async () => {
+    const two: RelayStatus = {
+      ...paired,
+      hosts: [...paired.hosts, { ...paired.hosts[0], relayHost: 'zzzzz99999.tunnel.example.org', deviceId: 'd2' }],
+    };
+    const f = vi.fn().mockResolvedValue(json(200, []));
+    await make(f, { status: two, server: { serverUrl: 'https://ZZZZZ99999.tunnel.example.org', token: 't' } }).listShares('srv');
+    expect(f.mock.calls[0][0]).toBe('https://zzzzz99999.tunnel.example.org/StatocystRelay/Shares');
+    await make(f, { status: two, server: { serverUrl: 'https://abcde12345.tunnel.example.org', token: 't' } }).listShares('srv');
+    expect(f.mock.calls[1][0]).toBe('https://abcde12345.tunnel.example.org/StatocystRelay/Shares');
+    expect(await make(f, { status: two, server: { serverUrl: 'https://other.tunnel.example.org', token: 't' } }).listShares('srv'))
+      .toMatchObject({ ok: false, error: { code: 'not_relay_server' } });
   });
 
   it('maps plugin errors and statuses', async () => {

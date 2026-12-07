@@ -217,8 +217,10 @@ object RelayShares {
             url = (directBase(session.url) ?: return failure("not_relay_server")) + "/StatocystRelay/DirectShares$suffix"
         } else {
             if (op == "info") return failure("bad_request")
-            val host = RelayService.config()?.host ?: return failure("not_paired")
+            if (RelayService.identities().isEmpty()) return failure("not_paired")
             session = JellyfinSessions.get(context, serverId) ?: return failure("missing_token")
+            // The identity is picked by the server's host: RelayRouting.open below selects the matching pinned config.
+            val host = RelayService.configForUrl(session.url)?.host ?: return failure("not_relay_server")
             url = (relayBase(host, session.url) ?: return failure("not_relay_server")) + "/StatocystRelay/Shares$suffix"
         }
         return try {

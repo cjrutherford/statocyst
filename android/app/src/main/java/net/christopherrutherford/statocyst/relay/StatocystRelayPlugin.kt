@@ -29,7 +29,7 @@ class StatocystRelayPlugin : Plugin() {
         io.execute {
             try {
                 val id = RelayService.pair(host, code, deviceName)
-                call.resolve(JSObject().put("ok", true).put("value", statusJson(id)))
+                call.resolve(JSObject().put("ok", true).put("value", statusJson(RelayService.identities())))
             } catch (e: RelayError) {
                 call.resolve(failure(e.code, e.message ?: ""))
             } catch (e: Exception) {
@@ -48,7 +48,7 @@ class StatocystRelayPlugin : Plugin() {
         io.execute {
             try {
                 val out = RelayService.pairOt(host, connectorId, refreshToken, deviceName)
-                call.resolve(JSObject().put("ok", true).put("value", statusJson(RelayService.status())).put("refreshToken", out.refreshToken))
+                call.resolve(JSObject().put("ok", true).put("value", statusJson(RelayService.identities())).put("refreshToken", out.refreshToken))
             } catch (e: OtPairing.OtPairException) {
                 val r = failure(e.error.code, e.error.message ?: "")
                 e.refreshToken?.let { r.put("refreshToken", it) }
@@ -61,14 +61,15 @@ class StatocystRelayPlugin : Plugin() {
 
     @PluginMethod
     fun status(call: PluginCall) {
-        io.execute { call.resolve(statusJson(RelayService.status())) }
+        io.execute { call.resolve(statusJson(RelayService.identities())) }
     }
 
     @PluginMethod
     fun unpair(call: PluginCall) {
         io.execute {
-            RelayService.unpair()
-            call.resolve(statusJson(null))
+            // `unpair({host})` removes one pairing; no host removes every pairing.
+            RelayService.unpair(call.getString("host")?.takeIf { it.isNotBlank() })
+            call.resolve(statusJson(RelayService.identities()))
         }
     }
 
@@ -118,9 +119,16 @@ class StatocystRelayPlugin : Plugin() {
         fun failure(code: String, message: String): JSObject =
             JSObject().put("ok", false).put("error", JSObject().put("code", code).put("message", message))
 
-        fun statusJson(id: RelayIdentity?): JSObject {
+        private fun hostJson(id: RelayIdentity): JSObject = JSObject()
+            .put("relayHost", id.relayHost).put("deviceId", id.deviceId).put("deviceName", id.deviceName)
+            .put("pluginSpkiSha256", id.pluginSpkiSha256).put("pairedAt", id.pairedAt).put("certNotAfter", id.certNotAfter)
+
+        /** `hosts` lists every pairing; the deprecated top-level fields mirror the first (most recent) one. */
+        fun statusJson(ids: List<RelayIdentity>): JSObject {
             val n = JSONObject.NULL
+            val id = ids.firstOrNull()
             return JSObject()
+                .put("hosts", org.json.JSONArray().also { arr -> ids.forEach { arr.put(hostJson(it)) } })
                 .put("paired", id != null)
                 .put("relayHost", id?.relayHost ?: n)
                 .put("deviceId", id?.deviceId ?: n)

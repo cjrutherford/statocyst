@@ -1,5 +1,5 @@
-import { Injectable, signal } from '@angular/core';
-import type { RelayStatus } from '@statocyst/contracts';
+import { Injectable, computed, signal } from '@angular/core';
+import { relayHostsOf, type RelayHostStatus, type RelayStatus } from '@statocyst/contracts';
 import { bridge } from './bridge';
 import { relayFailure, type RelayFailure } from './relay-messages';
 import { ToastStore } from './toast.store';
@@ -11,6 +11,11 @@ export class RelayStore {
   /** False on hosts without relay support (web and browser builds; the Electron and Capacitor Android apps support it). */
   readonly supported = signal(false);
   readonly status = signal<RelayStatus | null>(null);
+  /** Every paired relay host, most recently paired first. */
+  readonly hosts = computed<RelayHostStatus[]>(() => {
+    const status = this.status();
+    return status ? relayHostsOf(status) : [];
+  });
   readonly state = signal<RelayPairState>('idle');
   readonly failure = signal<RelayFailure | null>(null);
 
@@ -37,7 +42,7 @@ export class RelayStore {
       if (result.ok) {
         this.status.set(result.value);
         this.state.set('success');
-        this.toasts.success('Relay paired', result.value.relayHost ?? '');
+        this.toasts.success('Relay paired', host.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/+$/, ''));
         return true;
       }
       this.failure.set(relayFailure(result.error.code));
@@ -48,10 +53,11 @@ export class RelayStore {
     return false;
   }
 
-  async unpair(): Promise<void> {
+  /** Unpairs one relay host, or every host when none is given. */
+  async unpair(host?: string): Promise<void> {
     const relay = bridge().relay;
     if (!relay) return;
-    this.status.set(await relay.unpair());
+    this.status.set(await relay.unpair(host));
     this.state.set('idle');
     this.failure.set(null);
     this.toasts.push('Relay unpaired');

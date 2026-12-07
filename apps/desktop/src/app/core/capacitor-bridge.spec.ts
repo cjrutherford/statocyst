@@ -135,10 +135,16 @@ describe('CapacitorBridge relay wiring', () => {
     };
     (globalThis as any).window.Capacitor.Plugins.StatocystRelay = relay;
     const bridge: any = new CapacitorBridge();
-    expect(await bridge.relay.pair('a.tunnel.example.net', 'K7QD-M2X9PW', 'Pixel')).toEqual({ ok: true, value: status });
+    // A single-identity native status gains `hosts` derived from the top-level fields.
+    expect(await bridge.relay.pair('a.tunnel.example.net', 'K7QD-M2X9PW', 'Pixel')).toEqual({
+      ok: true,
+      value: { ...status, hosts: [{ relayHost: 'a.tunnel.example.net', deviceId: 'd', deviceName: 'Pixel', pluginSpkiSha256: 'ab', pairedAt: 'p', certNotAfter: 'n' }] },
+    });
     expect(relay.pair).toHaveBeenCalledWith({ host: 'a.tunnel.example.net', code: 'K7QD-M2X9PW', deviceName: 'Pixel' });
     expect((await bridge.relay.status()).paired).toBe(true);
-    expect((await bridge.relay.unpair()).paired).toBe(false);
+    expect((await bridge.relay.unpair()).hosts).toEqual([]);
+    await bridge.relay.unpair('a.tunnel.example.net');
+    expect(relay.unpair).toHaveBeenLastCalledWith({ host: 'a.tunnel.example.net' });
   });
 
   it('forwards share calls with the native argument names and hides them on an older plugin', async () => {
