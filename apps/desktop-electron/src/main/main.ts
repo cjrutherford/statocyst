@@ -16,6 +16,7 @@ import { SafeStorageTokenCodec } from './credential-store';
 import { devOverrides, RelayService } from './relay/service';
 import { ShareClient } from './relay/shares';
 import { RelayStore } from './relay/store';
+import { AuthStore } from './auth-store';
 import { strictCodec } from './relay/strict-codec';
 import { LibraryService } from './library-service';
 import { DownloadService } from './download-service';
@@ -190,6 +191,8 @@ async function startServices(): Promise<IpcContext> {
     }),
     logger,
     overrides: devOverrides(process.env, app.isPackaged),
+    // Staging OT for dev runs only; packaged builds always use the production endpoint.
+    oauthBase: !app.isPackaged ? process.env['STATOCYST_OT_OAUTH_BASE'] || undefined : undefined,
   });
   await relay.init();
 
@@ -303,6 +306,10 @@ async function startServices(): Promise<IpcContext> {
     settings,
     jellyfin,
     relay,
+    auth: new AuthStore({
+      path: join(dataDirectory, 'ot-auth.json'),
+      codec: strictCodec(new SafeStorageTokenCodec(), () => safeStorage.getSelectedStorageBackend?.()),
+    }),
     shares: new ShareClient({
       status: () => relay.status(),
       fetch: relay.fetch,

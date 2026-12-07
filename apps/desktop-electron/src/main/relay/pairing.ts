@@ -88,7 +88,7 @@ export function trustRoots(extraCa?: string): string[] {
   return extraCa ? [...tls.rootCertificates, extraCa] : [...tls.rootCertificates];
 }
 
-function mapSocketError(error: Error & { code?: string }): RelayError {
+export function mapSocketError(error: Error & { code?: string }): RelayError {
   const code = error.code ?? '';
   if (['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'ECONNRESET', 'EPIPE'].includes(code)) {
     return new RelayError('unreachable', 'The relay could not be reached.');
@@ -99,7 +99,7 @@ function mapSocketError(error: Error & { code?: string }): RelayError {
   return new RelayError('protocol_error', 'The relay closed the connection unexpectedly.');
 }
 
-const STATUS_ERRORS: Record<number, RelayError> = {
+export const STATUS_ERRORS: Record<number, RelayError> = {
   1: new RelayError('wrong_code', 'The pairing code is wrong.'),
   2: new RelayError('code_refused', 'The pairing code was refused: it is locked, already used or expired.'),
   3: new RelayError('protocol_error', 'The relay reported a protocol error.'),
@@ -107,7 +107,7 @@ const STATUS_ERRORS: Record<number, RelayError> = {
 
 const ENROLL_ERRORS = new Set(['bad_request', 'csr_invalid', 'csr_key_unsupported', 'csr_key_mismatch']);
 
-function connectPairing(host: string, port: number, options: PairOptions): Promise<tls.TLSSocket> {
+export function connectPairing(host: string, port: number, options: PairOptions): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
     const socket = tls.connect({
       host,
@@ -197,15 +197,30 @@ async function runExchange(
   if (m4[0] !== 4 || m4.length !== 2) throw STATUS_ERRORS[3];
   if (m4[1] !== 0) throw STATUS_ERRORS[m4[1] as number] ?? STATUS_ERRORS[3];
 
-  const csr = makeCsr(keys, deviceName);
-  conn.send(
-    Buffer.concat([
-      Buffer.from([5]),
-      Buffer.from(JSON.stringify({ name: deviceName, csr: csr.toString('base64') })),
-    ]),
-  );
+  conn.send(Buffer.concat([Buffer.from([5]), enrolmentJson(keys, deviceName)]));
+  return readEnrolment(conn, host, deviceName, keys, pin);
+}
 
+/** The enrolment data every pairing mode sends: `{"name", "csr"}` (PROTOCOL.md message 5 body). */
+export function enrolmentJson(keys: { privateKey: KeyObject; publicKey: KeyObject }, deviceName: string): Buffer {
+  const csr = makeCsr(keys, deviceName);
+  return Buffer.from(JSON.stringify({ name: deviceName, csr: csr.toString('base64') }));
+}
+
+/** Reads the plugin's answer to enrolment (message 6 or 7), checks it against `pin`, and builds the stored identity. */
+export async function readEnrolment(
+  conn: FrameConnection,
+  host: string,
+  deviceName: string,
+  keys: { privateKey: KeyObject; publicKey: KeyObject },
+  pin: Buffer,
+  otMode = false,
+): Promise<RelayIdentity> {
   const m = await conn.frame(MAX_ENROLL_FRAME);
+  // PROTOCOL.md section 9: a plugin without OT support answers `04|03` to the 0x10 request.
+  if (otMode && m[0] === 4) {
+    throw new RelayError('ot_rejected', 'This server\'s Statocyst plugin does not support account pairing yet.');
+  }
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(m.subarray(1).toString('utf8')) as Record<string, unknown>;
@@ -215,7 +230,7 @@ async function runExchange(
   if (m[0] === 7) {
     const code = String(body['code'] ?? '');
     throw new RelayError(
-      ENROLL_ERRORS.has(code) ? (code as 'bad_request') : 'protocol_error',
+      otMode && code.startsWith('ot_') ? 'ot_rejected' : ENROLL_ERRORS.has(code) ? (code as 'bad_request') : 'protocol_error',
       `The relay refused enrolment${typeof body['message'] === 'string' ? `: ${body['message']}` : '.'}`,
     );
   }

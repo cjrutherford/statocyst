@@ -19,6 +19,7 @@ import {
   type JellyfinQuickConnectInit,
   type JellyfinResult,
   type JellyfinServerView,
+  type RelayOtPairResult,
   type RelayResult,
   type RelayStatus,
   type DirectShareInfo,
@@ -38,6 +39,7 @@ import {
   type Settings,
   type StatocystBridge,
   type Track,
+  type AuthCallbackLink,
   type TrackDeepLink,
   type PodcastChangeEvent,
   type PodcastChapter,
@@ -76,8 +78,8 @@ const bridge: StatocystBridge = {
     quit: () => {
       void ipcRenderer.invoke(CHANNELS.appQuit);
     },
-    onDeepLink: (listener: (link: TrackDeepLink) => void) => {
-      const unsubscribe = subscribe<TrackDeepLink>(CHANNELS.appDeepLink, listener);
+    onDeepLink: (listener: (link: TrackDeepLink | AuthCallbackLink) => void) => {
+      const unsubscribe = subscribe<TrackDeepLink | AuthCallbackLink>(CHANNELS.appDeepLink, listener);
       void ipcRenderer.invoke(CHANNELS.appDeepLinkReady);
       return unsubscribe;
     },
@@ -167,11 +169,18 @@ const bridge: StatocystBridge = {
     encryptionAvailable: () =>
       ipcRenderer.invoke(CHANNELS.jellyfinEncryptionAvailable) as Promise<boolean>,
   },
+  auth: {
+    available: () => ipcRenderer.invoke(CHANNELS.authAvailable) as Promise<boolean>,
+    getRefreshToken: () => ipcRenderer.invoke(CHANNELS.authGetRefresh) as Promise<string | null>,
+    setRefreshToken: (token: string | null) => ipcRenderer.invoke(CHANNELS.authSetRefresh, token) as Promise<void>,
+  },
   relay: {
     pair: (host: string, code: string, deviceName: string) =>
       ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
     status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
     unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
+    pairOt: (host: string, connectorId: string, refreshToken: string, deviceName: string) =>
+      ipcRenderer.invoke(CHANNELS.relayPairOt, { host, connectorId, refreshToken, deviceName }) as Promise<RelayOtPairResult>,
     createShare: (serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode) =>
       ipcRenderer.invoke(CHANNELS.relayShareCreate, { serverId, itemId, expiresInHours, mode }) as Promise<RelayResult<ShareLink>>,
     listShares: (serverId: string, mode?: ShareMode) =>

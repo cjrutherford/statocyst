@@ -19,6 +19,7 @@ import type {
   ThemePreference,
 } from '@statocyst/contracts';
 import { IconComponent, type IconName } from '../components/icon.component';
+import { AccountPanelComponent } from '../components/account-panel.component';
 import { JellyfinPanelComponent } from '../components/jellyfin-panel.component';
 import { bridge, isNativePlatform, isWebPlatform, nativePlatform } from '../core/bridge';
 import { DialogService } from '../core/dialog.service';
@@ -34,7 +35,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
 @Component({
   selector: 'sc-settings-view',
   standalone: true,
-  imports: [IconComponent, JellyfinPanelComponent],
+  imports: [IconComponent, JellyfinPanelComponent, AccountPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="view" aria-labelledby="settings-heading">
@@ -658,6 +659,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         }
 
         @if (tab() === 'jellyfin') {
+        <sc-account-panel />
         <section class="card card--wide" aria-labelledby="server-heading">
           <div class="card__head">
             <div>

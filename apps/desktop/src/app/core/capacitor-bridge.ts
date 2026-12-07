@@ -24,7 +24,9 @@ import type {
   PlaybackEvent,
   PlaybackSnapshot,
   QueueEntryView,
+  AuthBridge,
   RelayBridge,
+  RelayOtPairResult,
   RelayResult,
   RelayStatus,
   ShareLink,
@@ -1752,6 +1754,14 @@ export class CapacitorBridge {
         return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
       }
     },
+    // OT mode resolves { ok, value | error } plus the rotated refresh token (also on a failure after the grant).
+    pairOt: async (host, connectorId, refreshToken, deviceName): Promise<RelayOtPairResult> => {
+      try {
+        return (await this.relayPlugin().pairOt({ host, connectorId, refreshToken, deviceName })) as RelayOtPairResult;
+      } catch {
+        return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
+      }
+    },
     status: async (): Promise<RelayStatus> => (await this.relayPlugin().status()) as RelayStatus,
     unpair: async (): Promise<RelayStatus> => (await this.relayPlugin().unpair()) as RelayStatus,
     // Share calls resolve { ok, value | error } natively; only a plugin that predates them rejects.
@@ -1778,14 +1788,30 @@ export class CapacitorBridge {
   get relay(): RelayBridge | undefined {
     const plugin = this.relayPlugin();
     if (typeof plugin?.pair !== 'function') return undefined;
-    // An older native build lacks the share methods; hide them rather than reject.
+    // An older native build lacks account pairing and the share methods; hide them rather than reject.
+    const { pairOt, ...withoutOt } = this.relayBridge;
+    const bridge: RelayBridge = typeof plugin.pairOt === 'function' ? this.relayBridge : withoutOt;
     if (typeof plugin.createShare === 'function') {
-      if (typeof plugin.directShareInfo === 'function') return this.relayBridge;
-      const { directShareInfo: _i, ...noDirect } = this.relayBridge;
+      if (typeof plugin.directShareInfo === 'function') return bridge;
+      const { directShareInfo: _i, ...noDirect } = bridge;
       return noDirect;
     }
-    const { createShare: _c, listShares: _l, deleteShare: _d, directShareInfo: _i, ...base } = this.relayBridge;
+    const { createShare: _c, listShares: _l, deleteShare: _d, directShareInfo: _i, ...base } = bridge;
     return base;
+  }
+
+  /** Secure storage for the Statocyst account refresh token (Android EncryptedSharedPreferences). */
+  get auth(): AuthBridge | undefined {
+    const plugin = (window as any).Capacitor?.Plugins?.['StatocystAuth'];
+    if (typeof plugin?.getRefreshToken !== 'function') return undefined;
+    return {
+      available: async () => !!(await plugin.available())?.available,
+      getRefreshToken: async () => ((await plugin.getRefreshToken())?.token as string | null) ?? null,
+      setRefreshToken: async (token) => {
+        const r = await plugin.setRefreshToken({ token });
+        if (!r?.ok) throw new Error('The account token could not be stored securely.');
+      },
+    };
   }
 
   get podcast() {

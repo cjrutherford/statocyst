@@ -93,6 +93,59 @@ object RelayService {
         }
     }
 
+    /**
+     * Pairs through the signed-in Statocyst account. Blocking. The renderer's single-flight lock passes the refresh token in and
+     * persists the rotated one from [OtPairing.Outcome] or [OtPairing.OtPairException].
+     */
+    fun pairOt(host: String, connectorId: String, refreshToken: String, deviceName: String): OtPairing.Outcome {
+        synchronized(lock) {
+            if (!::app.isInitialized) throw OtPairing.OtPairException(RelayError("internal_error", "The relay is not initialised."), null)
+            if (pairing) throw OtPairing.OtPairException(RelayError("invalid_input", "A pairing is already in progress."), null)
+            pairing = true
+        }
+        var alias: String? = null
+        try {
+            if (!store.canSave()) throw RelayError("storage_unavailable", "No secure credential storage is available, so the pairing cannot be saved.")
+            val relayHost = RelayCodes.normalizeRelayHost(host)
+            val name = deviceName.trim()
+            if (name.length < 1 || name.length > 64) throw RelayError("invalid_input", "The device name must be 1 to 64 characters.")
+            if (!Regex("^[a-zA-Z0-9]{4,32}$").matches(connectorId) || !relayHost.startsWith(connectorId.lowercase() + ".")) {
+                throw RelayError("invalid_input", "The connector does not match the server address.")
+            }
+            val existing = status()
+            val expectPin = existing?.takeIf { it.relayHost == relayHost }?.let { RelayPairing.unhex(it.pluginSpkiSha256) }
+            val key = try {
+                DeviceKey.generate(newAlias().also { alias = it })
+            } catch (e: Exception) {
+                throw RelayError("internal_error", "The device key could not be created.")
+            }
+            val outcome = OtPairing.pair(relayHost, connectorId, refreshToken, name, key, RelayDev.load(app), OAUTH_BASE_OVERRIDE ?: OtPairing.DEFAULT_OAUTH_BASE, expectPin)
+            val enrolled = outcome.enrolled
+            val id = RelayIdentity(
+                relayHost, enrolled.deviceId, name, key.alias, enrolled.certDer, enrolled.caCertDer, enrolled.pinHex,
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date()),
+                enrolled.certNotAfter,
+            )
+            store.save(id)
+            synchronized(lock) { apply(id); loaded = true }
+            existing?.keyAlias?.takeIf { it != id.keyAlias }?.let(DeviceKey::delete)
+            alias = null
+            Log.i(TAG, "relay paired (account) host=${id.relayHost}")
+            return outcome
+        } catch (e: OtPairing.OtPairException) {
+            throw e
+        } catch (e: RelayError) {
+            throw OtPairing.OtPairException(e, null)
+        } finally {
+            alias?.let(DeviceKey::delete)
+            synchronized(lock) { pairing = false }
+        }
+    }
+
+    /** Dev and staging only: set from a debug build to point at another OT. Null in release. */
+    @Volatile var OAUTH_BASE_OVERRIDE: String? = null
+
     fun unpair() {
         val old = status()
         synchronized(lock) {
