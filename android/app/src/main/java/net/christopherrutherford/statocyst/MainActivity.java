@@ -20,12 +20,14 @@ import net.christopherrutherford.statocyst.media.LocalMediaServer;
 import net.christopherrutherford.statocyst.media.VideoPresentation;
 import net.christopherrutherford.statocyst.plugin.StatocystPlugin;
 import net.christopherrutherford.statocyst.relay.StatocystRelayPlugin;
+import net.christopherrutherford.statocyst.relay.StatocystAuthPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(StatocystPlugin.class);
         registerPlugin(StatocystRelayPlugin.class);
+        registerPlugin(StatocystAuthPlugin.class);
         // Start before the WebView loads so the first playback can resolve a URL.
         LocalMediaServer.start(getApplicationContext());
         super.onCreate(savedInstanceState);

@@ -81,17 +81,27 @@ object RelayPairing {
         if (m4[0].toInt() != 4 || m4.size != 2) throw statusError(3)
         if (m4[1].toInt() != 0) throw statusError(m4[1].toInt())
 
-        val csr = key.csr(deviceName)
-        val json = JSONObject().put("name", deviceName).put("csr", B64.encode(csr)).toString()
-        RelayFraming.write(output, byteArrayOf(5) + json.toByteArray())
+        RelayFraming.write(output, byteArrayOf(5) + enrolmentJson(key, deviceName))
+        return readEnrolment(input, key, pin)
+    }
 
+    /** The enrolment data every pairing mode sends: `{"name","csr"}` (PROTOCOL.md message 5 body). */
+    fun enrolmentJson(key: Enrollee, deviceName: String): ByteArray =
+        JSONObject().put("name", deviceName).put("csr", B64.encode(key.csr(deviceName))).toString().toByteArray()
+
+    /** Reads the plugin's answer to enrolment (message 6 or 7) and checks it against `pin`. */
+    fun readEnrolment(input: InputStream, key: Enrollee, pin: ByteArray, otMode: Boolean = false): Enrolled {
         val m = RelayFraming.read(input, RelayFraming.MAX_ENROLL_FRAME)
+        // PROTOCOL.md section 9: a plugin without OT support answers `04|03` to the 0x10 request.
+        if (otMode && m.isNotEmpty() && m[0].toInt() == 4) {
+            throw RelayError("ot_rejected", "This server's Statocyst plugin does not support account pairing yet.")
+        }
         val body = try { JSONObject(String(m, 1, m.size - 1, Charsets.UTF_8)) } catch (_: Exception) { throw statusError(3) }
         if (m[0].toInt() == 7) {
             val code = body.optString("code")
             val msg = body.optString("message")
             throw RelayError(
-                if (code in ENROLL_ERRORS) code else "protocol_error",
+                if (otMode && code.startsWith("ot_")) "ot_rejected" else if (code in ENROLL_ERRORS) code else "protocol_error",
                 "The relay refused enrolment" + if (msg.isNotEmpty()) ": $msg" else ".",
             )
         }
@@ -127,7 +137,7 @@ object RelayPairing {
         override fun getAcceptedIssuers(): Array<X509Certificate> = d.acceptedIssuers
     }
 
-    private fun mapError(e: Throwable): RelayError = when (e) {
+    internal fun mapError(e: Throwable): RelayError = when (e) {
         is RelayError -> e
         is SocketTimeoutException -> RelayError("timeout", "Pairing took too long.")
         is UnknownHostException, is ConnectException, is NoRouteToHostException ->
@@ -142,7 +152,7 @@ object RelayPairing {
     }
 
     /** Opens the TLS 1.3 / ALPN `statocyst-pair/1` connection and verifies chain, hostname, protocol and ALPN. */
-    private fun connect(host: String, dev: RelayDev, timeoutMs: Int): SSLSocket {
+    internal fun connect(host: String, dev: RelayDev, timeoutMs: Int): SSLSocket {
         val tm: TrustManager = PlainTrust(RelayTls.systemTrustManager(dev.extraCaPem))
         val bundled = Build.VERSION.SDK_INT < 31
         val ctx = if (bundled) SSLContext.getInstance("TLSv1.3", Conscrypt.newProvider()) else SSLContext.getInstance("TLSv1.3")
@@ -178,7 +188,7 @@ object RelayPairing {
     }
 
     /** RFC 9266 tls-exporter channel binding: label EXPORTER-Channel-Binding, empty context, 32 bytes. */
-    private fun channelBinding(socket: SSLSocket): ByteArray =
+    internal fun channelBinding(socket: SSLSocket): ByteArray =
         if (Conscrypt.isConscrypt(socket)) {
             (Conscrypt.exportKeyingMaterial(socket, EXPORTER_LABEL, ByteArray(0), 32)
                 ?: throw RelayError("tls_failed", "This device's TLS stack cannot provide channel binding."))
