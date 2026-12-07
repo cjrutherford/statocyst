@@ -11,14 +11,14 @@
   <meta property="og:title" content="Statocyst — your music and Jellyfin library, on every screen" />
   <meta property="og:description" content="Play your own files or your Jellyfin library on desktop, phone, tablet and Android Auto. Free and open source; no account with us." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://cjrutherford.github.io/statocyst/" />
-  <meta property="og:image" content="https://cjrutherford.github.io/statocyst/assets/branding/og.jpg" />
+  <meta property="og:url" content="https://statocyst.app/" />
+  <meta property="og:image" content="https://statocyst.app/assets/branding/og.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Statocyst social card: Your music. Every depth. Every screen and every source you own." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="https://cjrutherford.github.io/statocyst/assets/branding/og.jpg" />
-  <link rel="canonical" href="https://cjrutherford.github.io/statocyst/" />
+  <meta name="twitter:image" content="https://statocyst.app/assets/branding/og.jpg" />
+  <link rel="canonical" href="https://statocyst.app/" />
   <link rel="icon" href="assets/branding/icon-32.png" sizes="32x32" />
   <link rel="apple-touch-icon" href="assets/branding/icon-180.png" />
   <link rel="manifest" href="site.webmanifest" />
@@ -32,7 +32,7 @@
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Linux, macOS, Windows, Android, iOS",
       "description": "A music and podcast player for your own files and your own Jellyfin server, on desktop, phone, tablet and Android Auto.",
-      "url": "https://cjrutherford.github.io/statocyst/",
+      "url": "https://statocyst.app/",
       "downloadUrl": "{{RELEASE_URL}}",
       "softwareVersion": "{{VERSION}}",
       "license": "https://github.com/cjrutherford/statocyst/blob/main/LICENSE",
@@ -61,6 +61,7 @@
         <a href="#car">Car</a>
         <a href="#open">Open source</a>
         <a href="#download">Download</a>
+        <a href="https://play.statocyst.app/">Web player</a>
       </nav>
       <div class="topbar-actions">
         <a class="github-link" href="https://github.com/cjrutherford/statocyst">GitHub <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
@@ -95,6 +96,7 @@
             <a class="btn btn-primary" id="hero-download" href="#download" data-linux="{{ASSET_LINUX_APPIMAGE}}" data-mac="{{ASSET_MAC_ARM64}}" data-win="{{ASSET_WINDOWS}}" data-android="{{ASSET_ANDROID_APK}}" data-ios="{{ASSET_IOS_IPA}}">
               Download <span class="ver">{{VERSION}}</span> <span class="dl-os" id="hero-os"></span>
             </a>
+            <a class="btn btn-ghost" href="https://play.statocyst.app/">Play in your browser</a>
             <a class="btn btn-ghost" href="#start">New here? Start with plain English</a>
           </div>
           <p class="download-hint"><span id="hero-android-note" hidden>Chrome may stop at 100%; the APK may already be in Downloads. </span><a href="#download">Other platforms, file sizes and install notes</a></p>
@@ -487,6 +489,7 @@
           <div class="shelf-actions">
             <a class="btn btn-ink" id="shelf-primary" href="{{RELEASE_URL}}" data-linux="{{ASSET_LINUX_APPIMAGE}}" data-mac="{{ASSET_MAC_ARM64}}" data-win="{{ASSET_WINDOWS}}" data-android="{{ASSET_ANDROID_APK}}" data-ios="{{ASSET_IOS_IPA}}">Download latest <span aria-hidden="true">↓</span></a>
             <a class="btn btn-outline-ink" href="{{RELEASE_URL}}">All downloads &amp; notes</a>
+            <a class="btn btn-outline-ink" href="https://play.statocyst.app/">Or play in your browser</a>
           </div>
           <p class="shelf-meta"><span>✓ SHA-256 attached</span><span>MIT</span><span>No account</span></p>
           <p class="shelf-hint">Downloads start immediately. If your browser does not start the file, use the platform list or open the <a href="{{RELEASE_URL}}">release page</a>. The size is listed beside each platform.</p>
@@ -554,6 +557,7 @@
       <nav class="footer-links" aria-label="Footer">
         <a href="https://github.com/cjrutherford/statocyst">GitHub</a>
         <a href="{{RELEASE_URL}}">Releases</a>
+        <a href="https://play.statocyst.app/">Web player</a>
         <a href="https://github.com/cjrutherford/statocyst/blob/main/docs/privacy-policy.md">Privacy</a>
         <a href="https://github.com/cjrutherford/statocyst/blob/main/LICENSE">MIT licence</a>
       </nav>

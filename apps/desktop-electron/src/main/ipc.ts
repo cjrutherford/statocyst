@@ -29,6 +29,7 @@ import type { PlaybackService } from './playback-service';
 import type { SettingsService } from './settings-service';
 import type { JellyfinService } from './jellyfin-service';
 import type { PodcastService } from './podcast-service';
+import type { AuthStore } from './auth-store';
 import type { RelayService } from './relay/service';
 import type { ShareClient } from './relay/shares';
 
@@ -44,6 +45,7 @@ export interface IpcContext {
   settings: SettingsService;
   jellyfin: JellyfinService;
   relay: RelayService;
+  auth: AuthStore;
   shares: ShareClient;
   podcast: PodcastService;
   downloads: DownloadService;
@@ -409,6 +411,19 @@ export function registerIpc(context: IpcContext): void {
       return { ok: false, error: { code: 'invalid_input', message: 'Host, code and device name must be text.' } };
     }
     return context.relay.pair(host, code, deviceName);
+  });
+  handle(CHANNELS.relayPairOt, (args: unknown) => {
+    const { host, connectorId, refreshToken, deviceName } = (args ?? {}) as Record<string, unknown>;
+    if (typeof host !== 'string' || typeof connectorId !== 'string' || typeof refreshToken !== 'string' || typeof deviceName !== 'string' || !refreshToken) {
+      return { ok: false, error: { code: 'invalid_input', message: 'Host, connector, token and device name must be text.' } };
+    }
+    return context.relay.pairOt(host, connectorId, refreshToken, deviceName);
+  });
+  handle(CHANNELS.authAvailable, () => context.auth.available());
+  handle(CHANNELS.authGetRefresh, () => context.auth.get());
+  handle(CHANNELS.authSetRefresh, async (token: unknown) => {
+    if (token !== null && typeof token !== 'string') throw new Error('A token or null is required');
+    await context.auth.set(token as string | null);
   });
   handle(CHANNELS.relayStatus, () => context.relay.status());
   handle(CHANNELS.relayUnpair, () => context.relay.unpair());

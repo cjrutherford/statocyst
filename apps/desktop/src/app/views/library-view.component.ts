@@ -29,7 +29,7 @@ import { NavigationStore } from '../core/navigation.store';
 import { isCurrentNavigation } from '../core/back-navigation';
 import { RadioStore } from '../core/radio.store';
 import { ToastStore } from '../core/toast.store';
-import { isNativePlatform } from '../core/bridge';
+import { isNativePlatform, isWebPlatform } from '../core/bridge';
 import { rankAndSortSearchEntities, rankSearchEntity } from '../core/library-search';
 import {
   formatDuration,
@@ -59,25 +59,27 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         </div>
         @if (!library.isEmpty()) {
           <div class="actions">
-            <button
-              type="button"
-              class="btn btn--primary"
-              [disabled]="library.importing()"
-              (click)="library.pickFiles()"
-            >
-              <sc-icon name="file-plus" />
-              Import files
-            </button>
-            <button
-              type="button"
-              class="btn"
-              [disabled]="library.importing()"
-              (click)="library.pickFolder()"
-            >
-              <sc-icon name="folder" />
-              Import folder
-            </button>
-            @if (!isNative()) {
+            @if (!isWeb) {
+              <button
+                type="button"
+                class="btn btn--primary"
+                [disabled]="library.importing()"
+                (click)="library.pickFiles()"
+              >
+                <sc-icon name="file-plus" />
+                Import files
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="library.importing()"
+                (click)="library.pickFolder()"
+              >
+                <sc-icon name="folder" />
+                Import folder
+              </button>
+            }
+            @if (!isNative() && !isWeb) {
               <button
                 type="button"
                 class="btn btn--quiet"
@@ -192,13 +194,15 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
             </p>
           </div>
           <div class="empty__actions">
-            <button type="button" class="btn" (click)="library.pickFiles()">
-              <sc-icon name="file-plus" /> Choose files
-            </button>
-            <button type="button" class="btn" (click)="library.pickFolder()">
-              <sc-icon name="folder" /> Choose a folder
-            </button>
-            @if (!isNative()) {
+            @if (!isWeb) {
+              <button type="button" class="btn" (click)="library.pickFiles()">
+                <sc-icon name="file-plus" /> Choose files
+              </button>
+              <button type="button" class="btn" (click)="library.pickFolder()">
+                <sc-icon name="folder" /> Choose a folder
+              </button>
+            }
+            @if (!isNative() && !isWeb) {
               <button type="button" class="btn" (click)="library.importDemo()">
                 <sc-icon name="sparkles" /> Load demo library
               </button>
@@ -2235,6 +2239,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   protected readonly toasts = inject(ToastStore);
   private readonly dialogs = inject(DialogService);
   protected readonly isNative = isNativePlatform;
+  protected readonly isWeb = isWebPlatform();
   protected readonly formatDuration = formatDuration;
   protected readonly formatLabel = formatLabel;
   protected readonly formatBytes = formatBytes;

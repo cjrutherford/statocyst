@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { lookup as dnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
-import type { RelayResult, RelayStatus } from '@statocyst/contracts';
+import { OT_DEFAULT_OAUTH_BASE, type RelayOtPairResult, type RelayResult, type RelayStatus } from '@statocyst/contracts';
 import { RelayError } from './errors';
 import { normalizeRelayHost, pairWithRelay, type PairOptions, type RelayIdentity } from './pairing';
+import { OtPairError, pairWithRelayOt } from './ot-pairing';
 import type { RelayStore } from './store';
 import { createRelayFetch, type TransportOptions } from './transport';
 
@@ -19,6 +20,8 @@ export interface RelayServiceOptions {
   overrides?: TransportOptions & { port?: number };
   /** Platform fetch used for every non-relay host. */
   baseFetch?: typeof fetch;
+  /** Statocyst account (OT) OAuth base. Defaults to the production endpoint. */
+  oauthBase?: string;
 }
 
 const EMPTY: RelayStatus = {
@@ -154,6 +157,47 @@ export class RelayService {
         error instanceof RelayError ? error : new RelayError('internal_error', 'Pairing failed unexpectedly.');
       this.options.logger?.warn('relay.pair.failed', { code: failure.code });
       return { ok: false, error: { code: failure.code, message: failure.message } };
+    } finally {
+      this.pairing = false;
+    }
+  }
+
+  /**
+   * Pairs through the signed-in Statocyst account. The caller (the renderer's single-flight lock) passes the refresh token in and
+   * persists the rotated one that comes back, including on failure after the grant succeeded.
+   */
+  async pairOt(host: string, connectorId: string, refreshToken: string, deviceName: string): Promise<RelayOtPairResult> {
+    if (this.pairing) {
+      return { ok: false, error: { code: 'invalid_input', message: 'A pairing is already in progress.' } };
+    }
+    this.pairing = true;
+    let rotated: string | undefined;
+    try {
+      if (!(await this.options.store.canSave())) {
+        throw new RelayError('storage_unavailable', 'No secure credential storage is available, so the pairing cannot be saved.');
+      }
+      const existing = this.identity;
+      const outcome = await pairWithRelayOt({
+        host,
+        connectorId,
+        refreshToken,
+        deviceName,
+        oauthBase: this.options.oauthBase ?? OT_DEFAULT_OAUTH_BASE,
+        port: this.options.overrides?.port,
+        extraCa: this.options.overrides?.extraCa,
+        lookup: this.options.overrides?.lookup,
+        expectPin: existing && existing.relayHost === normalizeRelayHost(host) ? Buffer.from(existing.pluginSpkiSha256, 'hex') : undefined,
+      });
+      rotated = outcome.refreshToken;
+      await this.options.store.save(outcome.identity);
+      this.apply(outcome.identity);
+      this.options.logger?.info('relay.paired', { host: outcome.identity.relayHost, deviceId: outcome.identity.deviceId, mode: 'ot' });
+      return { ok: true, value: this.status(), refreshToken: rotated };
+    } catch (error) {
+      if (error instanceof OtPairError && error.refreshToken) rotated = error.refreshToken;
+      const failure = error instanceof RelayError ? error : new RelayError('internal_error', 'Pairing failed unexpectedly.');
+      this.options.logger?.warn('relay.pair.failed', { code: failure.code, mode: 'ot' });
+      return { ok: false, error: { code: failure.code, message: failure.message }, ...(rotated ? { refreshToken: rotated } : {}) };
     } finally {
       this.pairing = false;
     }

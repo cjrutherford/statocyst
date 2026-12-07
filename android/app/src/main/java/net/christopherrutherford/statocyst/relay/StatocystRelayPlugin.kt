@@ -38,6 +38,27 @@ class StatocystRelayPlugin : Plugin() {
         }
     }
 
+    /** Pairs through the signed-in account. Resolves with the rotated refresh token on success AND on failure after the grant. */
+    @PluginMethod
+    fun pairOt(call: PluginCall) {
+        val host = call.getString("host") ?: ""
+        val connectorId = call.getString("connectorId") ?: ""
+        val refreshToken = call.getString("refreshToken") ?: ""
+        val deviceName = call.getString("deviceName") ?: ""
+        io.execute {
+            try {
+                val out = RelayService.pairOt(host, connectorId, refreshToken, deviceName)
+                call.resolve(JSObject().put("ok", true).put("value", statusJson(RelayService.status())).put("refreshToken", out.refreshToken))
+            } catch (e: OtPairing.OtPairException) {
+                val r = failure(e.error.code, e.error.message ?: "")
+                e.refreshToken?.let { r.put("refreshToken", it) }
+                call.resolve(r)
+            } catch (e: Exception) {
+                call.resolve(failure("internal_error", "Pairing failed unexpectedly."))
+            }
+        }
+    }
+
     @PluginMethod
     fun status(call: PluginCall) {
         io.execute { call.resolve(statusJson(RelayService.status())) }

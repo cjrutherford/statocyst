@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://cjrutherford.github.io/statocyst/sitemap.xml
+Sitemap: https://statocyst.app/sitemap.xml

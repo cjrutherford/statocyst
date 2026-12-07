@@ -45,6 +45,14 @@
                 <data android:scheme="statocyst" android:host="track" />
             </intent-filter>
 
+            <!-- statocyst://auth/callback?code=...&state=...: Statocyst account sign-in (OAuth redirect); validated in the web layer. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="statocyst" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <!-- Custom Android Automotive OS surface. MainActivity launches this only

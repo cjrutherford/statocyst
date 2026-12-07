@@ -14,6 +14,7 @@ import { formatPairingCode } from '../core/relay-messages';
 import { RelayStore } from '../core/relay.store';
 import { ShareStore } from '../core/share.store';
 import { ToastStore } from '../core/toast.store';
+import { isWebPlatform } from '../core/bridge';
 
 /**
  * Single home for all Jellyfin management (add servers, sign in, Quick Connect,
@@ -306,6 +307,13 @@ import { ToastStore } from '../core/toast.store';
       </button>
     </form>
 
+    @if (isWeb) {
+      <p class="panel__hint">
+        The web player needs an https:// server address. If sign-in fails with a network error, check that
+        your Jellyfin server (or its reverse proxy) allows requests from this site (CORS).
+      </p>
+    }
+
     @if (jellyfin.busy()) {
       <p class="panel__hint">Contacting server…</p>
     }
@@ -569,6 +577,7 @@ import { ToastStore } from '../core/toast.store';
 })
 export class JellyfinPanelComponent implements OnInit, OnDestroy {
   protected readonly jellyfin = inject(JellyfinStore);
+  protected readonly isWeb = isWebPlatform();
   protected readonly relay = inject(RelayStore);
   protected readonly shares = inject(ShareStore);
   private readonly toasts = inject(ToastStore);

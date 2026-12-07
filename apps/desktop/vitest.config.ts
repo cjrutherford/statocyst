@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@statocyst/contracts': resolve(import.meta.dirname, '../../libs/contracts/src/index.ts'),
+      '@statocyst/jellyfin-client': resolve(import.meta.dirname, '../../libs/jellyfin-client/src/index.ts'),
     },
   },
   test: {

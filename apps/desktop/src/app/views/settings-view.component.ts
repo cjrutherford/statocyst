@@ -19,8 +19,9 @@ import type {
   ThemePreference,
 } from '@statocyst/contracts';
 import { IconComponent, type IconName } from '../components/icon.component';
+import { AccountPanelComponent } from '../components/account-panel.component';
 import { JellyfinPanelComponent } from '../components/jellyfin-panel.component';
-import { bridge, isNativePlatform, nativePlatform } from '../core/bridge';
+import { bridge, isNativePlatform, isWebPlatform, nativePlatform } from '../core/bridge';
 import { DialogService } from '../core/dialog.service';
 import { SettingsStore } from '../core/settings.store';
 import { DownloadsStore } from '../core/downloads.store';
@@ -34,7 +35,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
 @Component({
   selector: 'sc-settings-view',
   standalone: true,
-  imports: [IconComponent, JellyfinPanelComponent],
+  imports: [IconComponent, JellyfinPanelComponent, AccountPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="view" aria-labelledby="settings-heading">
@@ -308,15 +309,17 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
           }
 
           <div class="card__actions">
-            @if (!isNative()) {
+            @if (!isNative() && !isWeb) {
               <button type="button" class="btn" (click)="openDataFolder()">
                 <sc-icon name="folder" /> Open data folder
               </button>
             }
-            <button type="button" class="btn" (click)="exportBundle()">
-              <sc-icon name="download" /> Export support bundle
-            </button>
-            @if (!isNative()) {
+            @if (!isWeb) {
+              <button type="button" class="btn" (click)="exportBundle()">
+                <sc-icon name="download" /> Export support bundle
+              </button>
+            }
+            @if (!isNative() && !isWeb) {
               <button type="button" class="btn btn--danger" (click)="quit()">
                 <sc-icon name="close" /> Quit Statocyst
               </button>
@@ -656,6 +659,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         }
 
         @if (tab() === 'jellyfin') {
+        <sc-account-panel />
         <section class="card card--wide" aria-labelledby="server-heading">
           <div class="card__head">
             <div>
@@ -1127,6 +1131,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
 export class SettingsViewComponent {
   protected readonly settings = inject(SettingsStore);
   protected readonly isNative = isNativePlatform;
+  protected readonly isWeb = isWebPlatform();
   protected readonly isIos = computed(
     () => (this.info()?.platform ?? nativePlatform()) === 'ios',
   );
