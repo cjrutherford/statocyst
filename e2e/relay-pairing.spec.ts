@@ -35,15 +35,16 @@ test('relay pairing UI: input formatting, errors, success and unpair', async () 
 
     await app.evaluate(({ ipcMain }) => {
       const empty = {
-        paired: false, relayHost: null, deviceId: null, deviceName: null,
+        hosts: [], paired: false, relayHost: null, deviceId: null, deviceName: null,
         pluginSpkiSha256: null, pairedAt: null, certNotAfter: null,
       };
-      const paired = {
-        paired: true, relayHost: 'abcde12345.tunnel.localtest', deviceId: '0123456789abcdef0123456789abcdef',
+      const entry = {
+        relayHost: 'abcde12345.tunnel.localtest', deviceId: '0123456789abcdef0123456789abcdef',
         deviceName: 'Statocyst Desktop', pluginSpkiSha256: 'ab'.repeat(32),
         pairedAt: '2026-12-02T00:00:00.000Z', certNotAfter: '2027-12-02T00:00:00.000Z',
       };
-      const g = globalThis as unknown as { __relayCalls: Array<Record<string, string>>; __relayState: unknown };
+      const paired = { hosts: [entry], paired: true, ...entry };
+      const g = globalThis as unknown as { __relayCalls: Array<Record<string, string>>; __relayState: unknown; __unpairArgs?: unknown };
       g.__relayCalls = [];
       g.__relayState = empty;
       for (const channel of ['relay:pair', 'relay:status', 'relay:unpair']) ipcMain.removeHandler(channel);
@@ -56,7 +57,8 @@ test('relay pairing UI: input formatting, errors, success and unpair', async () 
         g.__relayState = paired;
         return { ok: true, value: paired };
       });
-      ipcMain.handle('relay:unpair', () => {
+      ipcMain.handle('relay:unpair', (_event, args?: unknown) => {
+        g.__unpairArgs = args;
         g.__relayState = empty;
         return empty;
       });
@@ -100,7 +102,7 @@ test('relay pairing UI: input formatting, errors, success and unpair', async () 
     await pair.click();
     await expect(page.getByText('Paired', { exact: true })).toBeVisible();
     await expect(page.getByText('abcde12345.tunnel.localtest').first()).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Add https://abcde12345.tunnel.localtest' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Add the relay address' })).toBeVisible();
     const calls = await app.evaluate(() => (globalThis as unknown as { __relayCalls: unknown }).__relayCalls);
     expect(calls).toEqual([
       { host: 'abcde12345.tunnel.localtest', code: 'K7QD-M2X9PW', deviceName: 'Statocyst Desktop' },
@@ -112,7 +114,10 @@ test('relay pairing UI: input formatting, errors, success and unpair', async () 
     await expect(page.getByLabel('Server URL')).toHaveValue('https://abcde12345.tunnel.localtest');
 
     // Unpair returns to the form.
-    await page.getByRole('button', { name: 'Unpair' }).click();
+    await page.getByRole('button', { name: 'Unpair abcde12345.tunnel.localtest' }).click();
+    await expect(page.getByRole('button', { name: /^Unpair / })).toHaveCount(0);
+    await expect(page.getByText('Paired', { exact: true })).toHaveCount(0);
+    expect(await app.evaluate(() => (globalThis as unknown as { __unpairArgs: unknown }).__unpairArgs)).toEqual({ host: 'abcde12345.tunnel.localtest' });
     await expect(page.getByLabel('Pairing code')).toBeVisible();
   } finally {
     await app?.close();
