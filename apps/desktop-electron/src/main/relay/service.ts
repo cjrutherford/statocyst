@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { lookup as dnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
-import { OT_DEFAULT_OAUTH_BASE, type RelayOtPairResult, type RelayResult, type RelayStatus } from '@statocyst/contracts';
+import { OT_DEFAULT_OAUTH_BASE, type RelayHostStatus, type RelayOtPairResult, type RelayResult, type RelayStatus } from '@statocyst/contracts';
 import { RelayError } from './errors';
 import { normalizeRelayHost, pairWithRelay, type PairOptions, type RelayIdentity } from './pairing';
 import { OtPairError, pairWithRelayOt } from './ot-pairing';
@@ -25,6 +25,7 @@ export interface RelayServiceOptions {
 }
 
 const EMPTY: RelayStatus = {
+  hosts: [],
   paired: false,
   relayHost: null,
   deviceId: null,
@@ -34,17 +35,20 @@ const EMPTY: RelayStatus = {
   certNotAfter: null,
 };
 
-export function toStatus(identity: RelayIdentity | null): RelayStatus {
-  if (!identity) return EMPTY;
-  return {
-    paired: true,
-    relayHost: identity.relayHost,
-    deviceId: identity.deviceId,
-    deviceName: identity.deviceName,
-    pluginSpkiSha256: identity.pluginSpkiSha256,
-    pairedAt: identity.pairedAt,
-    certNotAfter: identity.certNotAfter,
-  };
+const toHost = (identity: RelayIdentity): RelayHostStatus => ({
+  relayHost: identity.relayHost,
+  deviceId: identity.deviceId,
+  deviceName: identity.deviceName,
+  pluginSpkiSha256: identity.pluginSpkiSha256,
+  pairedAt: identity.pairedAt,
+  certNotAfter: identity.certNotAfter,
+});
+
+/** Identities are ordered most recently paired first; the deprecated top-level fields mirror the first. */
+export function toStatus(identities: readonly RelayIdentity[]): RelayStatus {
+  const [first] = identities;
+  if (!first) return EMPTY;
+  return { hosts: identities.map(toHost), paired: true, ...toHost(first) };
 }
 
 /**
@@ -83,12 +87,12 @@ export function devOverrides(
   return out;
 }
 
-/** Owns the paired identity and the pinned mTLS transport. */
+/** Owns the paired identities (one per relay host) and a pinned mTLS transport for each. */
 export class RelayService {
-  private identity: RelayIdentity | null = null;
-  private relayFetch: typeof fetch | null = null;
+  private identities: RelayIdentity[] = [];
+  private relayFetches = new Map<string, typeof fetch>();
   private readonly baseFetch: typeof fetch;
-  /** Routes relay-host requests through the pinned agent and everything else through the base fetch. */
+  /** Routes each relay-host request through that host's pinned agent and everything else through the base fetch. */
   readonly fetch: typeof fetch;
 
   constructor(private readonly options: RelayServiceOptions) {
@@ -103,21 +107,25 @@ export class RelayService {
     this.apply(await this.options.store.load());
   }
 
-  private apply(identity: RelayIdentity | null): void {
-    this.identity = identity;
-    this.relayFetch = identity ? createRelayFetch(identity, this.options.overrides) : null;
+  private apply(identities: RelayIdentity[]): void {
+    this.identities = identities;
+    this.relayFetches = new Map(identities.map((i) => [i.relayHost, createRelayFetch(i, this.options.overrides)]));
+  }
+
+  /** The identities with `identity` added or replacing its host's entry, first. */
+  private with(identity: RelayIdentity): RelayIdentity[] {
+    return [identity, ...this.identities.filter((i) => i.relayHost !== identity.relayHost)];
   }
 
   status(): RelayStatus {
-    return toStatus(this.identity);
+    return toStatus(this.identities);
   }
 
-  /** The relay fetch when `url` addresses the paired relay host, otherwise null. */
+  /** The pinned relay fetch when `url` addresses a paired relay host, otherwise null. */
   fetchFor(url: string): typeof fetch | null {
-    if (!this.identity || !this.relayFetch) return null;
     try {
       const parsed = new URL(url);
-      return parsed.protocol === 'https:' && parsed.hostname === this.identity.relayHost ? this.relayFetch : null;
+      return parsed.protocol === 'https:' ? (this.relayFetches.get(parsed.hostname.toLowerCase()) ?? null) : null;
     } catch {
       return null;
     }
@@ -143,13 +151,12 @@ export class RelayService {
         lookup: this.options.overrides?.lookup,
       };
       // Re-pairing the same relay must prove the identity this device already trusts.
-      const existing = this.identity;
-      if (existing && existing.relayHost === normalizeRelayHost(host)) {
-        pairOptions.expectPin = Buffer.from(existing.pluginSpkiSha256, 'hex');
-      }
+      const existing = this.identities.find((i) => i.relayHost === normalizeRelayHost(host));
+      if (existing) pairOptions.expectPin = Buffer.from(existing.pluginSpkiSha256, 'hex');
       const identity = await pairWithRelay(pairOptions);
-      await this.options.store.save(identity);
-      this.apply(identity);
+      const next = this.with(identity);
+      await this.options.store.save(next);
+      this.apply(next);
       this.options.logger?.info('relay.paired', { host: identity.relayHost, deviceId: identity.deviceId });
       return { ok: true, value: this.status() };
     } catch (error) {
@@ -176,7 +183,7 @@ export class RelayService {
       if (!(await this.options.store.canSave())) {
         throw new RelayError('storage_unavailable', 'No secure credential storage is available, so the pairing cannot be saved.');
       }
-      const existing = this.identity;
+      const existing = this.identities.find((i) => i.relayHost === normalizeRelayHost(host));
       const outcome = await pairWithRelayOt({
         host,
         connectorId,
@@ -186,11 +193,12 @@ export class RelayService {
         port: this.options.overrides?.port,
         extraCa: this.options.overrides?.extraCa,
         lookup: this.options.overrides?.lookup,
-        expectPin: existing && existing.relayHost === normalizeRelayHost(host) ? Buffer.from(existing.pluginSpkiSha256, 'hex') : undefined,
+        expectPin: existing ? Buffer.from(existing.pluginSpkiSha256, 'hex') : undefined,
       });
       rotated = outcome.refreshToken;
-      await this.options.store.save(outcome.identity);
-      this.apply(outcome.identity);
+      const next = this.with(outcome.identity);
+      await this.options.store.save(next);
+      this.apply(next);
       this.options.logger?.info('relay.paired', { host: outcome.identity.relayHost, deviceId: outcome.identity.deviceId, mode: 'ot' });
       return { ok: true, value: this.status(), refreshToken: rotated };
     } catch (error) {
@@ -203,10 +211,25 @@ export class RelayService {
     }
   }
 
-  async unpair(): Promise<RelayStatus> {
-    await this.options.store.clear();
-    this.apply(null);
-    this.options.logger?.info('relay.unpaired');
+  /**
+   * Removes the pairing for `host`, or every pairing when no host is given (the single-identity behavior callers
+   * relied on before multi-host support). An unknown host is a no-op.
+   */
+  async unpair(host?: string): Promise<RelayStatus> {
+    let next: RelayIdentity[] = [];
+    if (host !== undefined) {
+      let key: string;
+      try {
+        key = normalizeRelayHost(host);
+      } catch {
+        return this.status();
+      }
+      next = this.identities.filter((i) => i.relayHost !== key);
+      if (next.length === this.identities.length) return this.status();
+    }
+    await this.options.store.save(next);
+    this.apply(next);
+    this.options.logger?.info('relay.unpaired', host !== undefined ? { host } : undefined);
     return this.status();
   }
 }

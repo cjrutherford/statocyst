@@ -1,4 +1,4 @@
-import type { JellyfinResult, JellyfinServerView, RelayBridge, RelayStatus } from '@statocyst/contracts';
+import { relayHostsOf, type JellyfinResult, type JellyfinServerView, type RelayBridge, type RelayStatus } from '@statocyst/contracts';
 import { OtAuthError } from './ot-auth';
 import { relayFailure } from './relay-messages';
 
@@ -145,13 +145,10 @@ export async function runAccountSetup(deps: SetupDeps): Promise<SetupResult[]> {
       continue;
     }
 
+    // Each connector is paired on its own host; pairing one never disturbs another host's identity.
     const current: RelayStatus = await deps.relay.status().catch(() => ({ paired: false } as RelayStatus));
-    if (inList && current.paired && current.relayHost?.toLowerCase() === host) {
+    if (inList && relayHostsOf(current).some((h) => h.relayHost === host)) {
       set('skipped', 'Already in your server list and paired.');
-      continue;
-    }
-    if (current.paired && current.relayHost && current.relayHost.toLowerCase() !== host) {
-      set('needs-manual', `This device is already paired with ${current.relayHost}. Only one relayed server can be paired at a time; unpair it first to pair this one.`);
       continue;
     }
 

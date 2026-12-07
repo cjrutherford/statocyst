@@ -40,6 +40,7 @@ import type {
   DensityPreference,
   Track,
 } from '@statocyst/contracts';
+import { relayHostsOf } from '@statocyst/contracts';
 import {
   applyQueueCommand,
   advanceAfterEnd,
@@ -50,6 +51,16 @@ import {
   type QueueModel,
 } from '@statocyst/playback-core';
 import { createCapacitorPodcastBridge } from './podcast-bridge';
+
+/** Fills `hosts` from the top-level fields for a native build (iOS, older Android) that reports a single identity. */
+function normalizeRelayStatus(raw: unknown): RelayStatus {
+  const status = raw as RelayStatus;
+  return { ...status, hosts: relayHostsOf(status) };
+}
+
+function normalizeRelayResult<T extends { ok: boolean; value?: RelayStatus }>(result: T): T {
+  return result.ok && result.value ? { ...result, value: normalizeRelayStatus(result.value) } : result;
+}
 
 const QUEUE_ONLY_COMMANDS: ReadonlySet<PlaybackCommand['type']> = new Set([
   'enqueue',
@@ -1749,7 +1760,7 @@ export class CapacitorBridge {
     // Expected failures resolve as { ok: false, error } natively; a rejection means the plugin itself broke.
     pair: async (host, code, deviceName): Promise<RelayResult<RelayStatus>> => {
       try {
-        return (await this.relayPlugin().pair({ host, code, deviceName })) as RelayResult<RelayStatus>;
+        return normalizeRelayResult((await this.relayPlugin().pair({ host, code, deviceName })) as RelayResult<RelayStatus>);
       } catch {
         return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
       }
@@ -1757,13 +1768,14 @@ export class CapacitorBridge {
     // OT mode resolves { ok, value | error } plus the rotated refresh token (also on a failure after the grant).
     pairOt: async (host, connectorId, refreshToken, deviceName): Promise<RelayOtPairResult> => {
       try {
-        return (await this.relayPlugin().pairOt({ host, connectorId, refreshToken, deviceName })) as RelayOtPairResult;
+        return normalizeRelayResult((await this.relayPlugin().pairOt({ host, connectorId, refreshToken, deviceName })) as RelayOtPairResult);
       } catch {
         return { ok: false, error: { code: 'internal_error', message: 'Pairing failed unexpectedly.' } };
       }
     },
-    status: async (): Promise<RelayStatus> => (await this.relayPlugin().status()) as RelayStatus,
-    unpair: async (): Promise<RelayStatus> => (await this.relayPlugin().unpair()) as RelayStatus,
+    status: async (): Promise<RelayStatus> => normalizeRelayStatus(await this.relayPlugin().status()),
+    // A native build without multi-host support ignores `host` and unpairs its single identity, which is the same thing.
+    unpair: async (host?: string): Promise<RelayStatus> => normalizeRelayStatus(await this.relayPlugin().unpair(...(host ? [{ host }] : []))),
     // Share calls resolve { ok, value | error } natively; only a plugin that predates them rejects.
     // `mode` is sent only for direct shares so an older native build behaves exactly as before.
     createShare: async (serverId, itemId, expiresInHours, mode): Promise<RelayResult<ShareLink>> =>

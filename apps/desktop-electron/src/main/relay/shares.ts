@@ -1,4 +1,4 @@
-import { isPublicShareHost, type DirectShareInfo, type RelayErrorCode, type RelayResult, type RelayStatus, type ShareLink, type ShareMode, type ShareStatus, type ShareSummary } from '@statocyst/contracts';
+import { isPublicShareHost, relayHostsOf, type DirectShareInfo, type RelayErrorCode, type RelayResult, type RelayStatus, type ShareLink, type ShareMode, type ShareStatus, type ShareSummary } from '@statocyst/contracts';
 import { RelayError } from './errors';
 
 /** What the share client needs from the relay service and the Jellyfin service. */
@@ -152,8 +152,8 @@ export class ShareClient {
   ): Promise<RelayResult<T>> {
     if (typeof serverId !== 'string' || !serverId) return fail('bad_request');
     const direct = mode === 'direct';
-    const status = this.deps.status();
-    if (!direct && (!status.paired || !status.relayHost)) return fail('not_paired');
+    const pairedHosts = new Set(relayHostsOf(this.deps.status()).map((h) => h.relayHost));
+    if (!direct && pairedHosts.size === 0) return fail('not_paired');
     const session = await this.deps.resolveServer(serverId);
     if (!session) return fail('missing_token');
     let base: URL;
@@ -163,7 +163,7 @@ export class ShareClient {
       return fail('not_relay_server');
     }
     if (base.protocol !== 'https:') return fail('not_relay_server');
-    if (direct ? !isPublicShareHost(base.hostname) : base.hostname !== status.relayHost) return fail('not_relay_server');
+    if (direct ? !isPublicShareHost(base.hostname) : !pairedHosts.has(base.hostname.toLowerCase())) return fail('not_relay_server');
     // Direct: Jellyfin may sit under a base path, so keep it. Relay: the relay host is always the origin.
     const root = direct ? `${base.origin}${base.pathname.replace(/\/+$/, '')}/StatocystRelay/DirectShares` : `${base.origin}/StatocystRelay/Shares`;
     const url = `${root}${suffix}`;

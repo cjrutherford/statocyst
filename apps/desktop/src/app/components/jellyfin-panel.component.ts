@@ -140,41 +140,40 @@ import { isWebPlatform } from '../core/bridge';
             <span id="relay-title" class="server__name">Statocyst Relay</span>
             <span class="server__version">Reach a home server without opening ports</span>
           </div>
-          @if (relay.status(); as paired) {
-            @if (paired.paired) {
-              <span class="health health--ok"><sc-icon name="check" /> Paired</span>
-            }
+          @if (relay.hosts().length > 0) {
+            <span class="health health--ok"><sc-icon name="check" /> {{ relay.hosts().length === 1 ? 'Paired' : relay.hosts().length + ' paired' }}</span>
           }
         </div>
 
-        @if (relay.status(); as paired) {
-          @if (paired.paired) {
-            <dl class="relay__facts">
-              <div><dt>Relay</dt><dd class="mono" [title]="paired.relayHost">{{ paired.relayHost }}</dd></div>
-              <div><dt>This device</dt><dd>{{ paired.deviceName }}</dd></div>
-              <div><dt>Identity pin</dt><dd class="mono" [title]="paired.pluginSpkiSha256">{{ (paired.pluginSpkiSha256 ?? '').slice(0, 16) }}…</dd></div>
-              @if (paired.certNotAfter) {
-                <div><dt>Certificate until</dt><dd>{{ paired.certNotAfter.slice(0, 10) }}</dd></div>
-              }
-            </dl>
-            @if (relay.state() === 'success') {
-              <p class="relay__ok" role="status">
-                Paired. Add <strong>https://{{ paired.relayHost }}</strong> as a server to stream through the relay.
-              </p>
+        @for (paired of relay.hosts(); track paired.relayHost) {
+          <dl class="relay__facts">
+            <div><dt>Relay</dt><dd class="mono" [title]="paired.relayHost">{{ paired.relayHost }}</dd></div>
+            <div><dt>This device</dt><dd>{{ paired.deviceName }}</dd></div>
+            <div><dt>Identity pin</dt><dd class="mono" [title]="paired.pluginSpkiSha256">{{ (paired.pluginSpkiSha256 ?? '').slice(0, 16) }}…</dd></div>
+            @if (paired.certNotAfter) {
+              <div><dt>Certificate until</dt><dd>{{ paired.certNotAfter.slice(0, 10) }}</dd></div>
             }
-            <div class="server__actions">
-              <button type="button" class="btn btn--primary" [disabled]="jellyfin.busy()" (click)="useRelayServer(paired.relayHost)">
-                <sc-icon name="plus" /> Use as server URL
-              </button>
-              <button type="button" class="btn btn--danger" (click)="unpairRelay()">
-                <sc-icon name="close" /> Unpair
-              </button>
-            </div>
-            <p class="panel__hint">
-              Unpairing removes this device's key from Statocyst. Ask the server admin to revoke the device in the
-              Jellyfin plugin as well.
-            </p>
-          } @else {
+          </dl>
+          <div class="server__actions">
+            <button type="button" class="btn btn--primary" [disabled]="jellyfin.busy()" (click)="useRelayServer(paired.relayHost)">
+              <sc-icon name="plus" /> Use as server URL
+            </button>
+            <button type="button" class="btn btn--danger" [attr.aria-label]="'Unpair ' + paired.relayHost" (click)="unpairRelay(paired.relayHost)">
+              <sc-icon name="close" /> Unpair
+            </button>
+          </div>
+        }
+        @if (relay.hosts().length > 0) {
+          @if (relay.state() === 'success') {
+            <p class="relay__ok" role="status">Paired. Add the relay address as a server to stream through the relay.</p>
+          }
+          <p class="panel__hint">
+            Unpairing removes this device's key for that relay from Statocyst. Ask the server admin to revoke the device in the
+            Jellyfin plugin as well.
+          </p>
+        }
+
+        <p class="panel__hint">{{ relay.hosts().length > 0 ? 'Pair another relayed server' : 'Pair a relayed server' }} with a code from the Jellyfin plugin.</p>
             <form class="server-form" (submit)="pairRelay($event)">
               <label class="field relay__host">
                 <span class="field__label">Relay hostname</span>
@@ -235,8 +234,6 @@ import { isWebPlatform } from '../core/bridge';
                 </div>
               }
             </div>
-          }
-        }
       </section>
     }
 
@@ -254,14 +251,14 @@ import { isWebPlatform } from '../core/bridge';
           </p>
         } @else {
           <ul class="relay__share-list">
-            @for (share of shares.shares(); track share.mode + share.id) {
+            @for (share of shares.shares(); track share.serverId + share.mode + share.id) {
               <li>
                 <span class="relay__share-main">
                   <strong>{{ share.title || 'Untitled' }}</strong>
-                  <span class="panel__hint">{{ share.artist }}@if (share.mode === 'direct') { · Direct }</span>
+                  <span class="panel__hint">{{ share.artist }}@if (share.mode === 'direct') { · Direct }@if (shares.relayServers().length + shares.directServers().length > 1) { · {{ share.serverName }} }</span>
                 </span>
                 <span class="relay__share-status" [attr.data-status]="share.status">{{ shareStatus(share.status) }}</span>
-                <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id, share.mode)">
+                <button type="button" class="btn btn--danger" [attr.aria-label]="'Revoke link for ' + share.title" (click)="shares.revoke(share.id, share.mode, share.serverId)">
                   <sc-icon name="close" /> Revoke
                 </button>
               </li>
@@ -632,8 +629,8 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
     return status === 'active' ? 'Not played yet' : status === 'played' ? 'Played' : 'Expired';
   }
 
-  protected async unpairRelay(): Promise<void> {
-    await this.relay.unpair();
+  protected async unpairRelay(host?: string): Promise<void> {
+    await this.relay.unpair(host);
   }
 
   protected useRelayServer(host: string | null): void {

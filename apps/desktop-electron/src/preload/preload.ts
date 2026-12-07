@@ -178,7 +178,7 @@ const bridge: StatocystBridge = {
     pair: (host: string, code: string, deviceName: string) =>
       ipcRenderer.invoke(CHANNELS.relayPair, { host, code, deviceName }) as Promise<RelayResult<RelayStatus>>,
     status: () => ipcRenderer.invoke(CHANNELS.relayStatus) as Promise<RelayStatus>,
-    unpair: () => ipcRenderer.invoke(CHANNELS.relayUnpair) as Promise<RelayStatus>,
+    unpair: (host?: string) => ipcRenderer.invoke(CHANNELS.relayUnpair, { host }) as Promise<RelayStatus>,
     pairOt: (host: string, connectorId: string, refreshToken: string, deviceName: string) =>
       ipcRenderer.invoke(CHANNELS.relayPairOt, { host, connectorId, refreshToken, deviceName }) as Promise<RelayOtPairResult>,
     createShare: (serverId: string, itemId: string, expiresInHours?: number, mode?: ShareMode) =>

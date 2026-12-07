@@ -426,7 +426,10 @@ export function registerIpc(context: IpcContext): void {
     await context.auth.set(token as string | null);
   });
   handle(CHANNELS.relayStatus, () => context.relay.status());
-  handle(CHANNELS.relayUnpair, () => context.relay.unpair());
+  handle(CHANNELS.relayUnpair, (args: unknown) => {
+    const host = (args as { host?: unknown } | null | undefined)?.host;
+    return context.relay.unpair(typeof host === 'string' && host ? host : undefined);
+  });
   handle(CHANNELS.relayShareCreate, (args: unknown) => {
     const input = (args ?? {}) as Record<string, unknown>;
     return context.shares.createShare(input["serverId"], input["itemId"], input["expiresInHours"], input["mode"]);
