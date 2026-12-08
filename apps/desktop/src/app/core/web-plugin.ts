@@ -268,6 +268,11 @@ export function createWebPlugin(deps: WebPluginDeps) {
         })),
       };
     },
+    async getSession({ serverId }: { serverId: string }) {
+      const s = readSessions()[serverId];
+      if (!s?.token) throw new WebPluginError('No session');
+      return { serverId: s.serverId, url: s.url, userId: s.userId, token: s.token };
+    },
     async removeSession({ serverId }: { serverId: string }) {
       const sessions = readSessions();
       delete sessions[serverId];

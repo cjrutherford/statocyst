@@ -19,6 +19,8 @@ import {
   type JellyfinQuickConnectInit,
   type JellyfinResult,
   type JellyfinServerView,
+  type JellyfinSessionExport,
+  type JellyfinSessionImport,
   type RelayOtPairResult,
   type RelayResult,
   type RelayStatus,
@@ -168,6 +170,10 @@ const bridge: StatocystBridge = {
       >,
     encryptionAvailable: () =>
       ipcRenderer.invoke(CHANNELS.jellyfinEncryptionAvailable) as Promise<boolean>,
+    exportSession: (serverId: string) =>
+      ipcRenderer.invoke(CHANNELS.jellyfinExportSession, serverId) as Promise<JellyfinResult<JellyfinSessionExport>>,
+    importSession: (serverId: string, session: JellyfinSessionImport) =>
+      ipcRenderer.invoke(CHANNELS.jellyfinImportSession, { serverId, session }) as Promise<JellyfinResult<JellyfinServerView>>,
   },
   auth: {
     available: () => ipcRenderer.invoke(CHANNELS.authAvailable) as Promise<boolean>,

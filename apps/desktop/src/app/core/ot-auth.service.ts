@@ -127,6 +127,18 @@ export class OtAuthService {
 
   private client: OtAuthClient | null = null;
   private starting: Promise<OtAuthClient> | null = null;
+  private readonly signedInListeners = new Set<() => void>();
+
+  /** The auth client (created on first use). The server sync uses it for assertions and the vault key. */
+  authClient(): Promise<OtAuthClient> {
+    return this.ensure();
+  }
+
+  /** Runs after a completed sign-in and its relay-connector setup. */
+  onSignedIn(listener: () => void): () => void {
+    this.signedInListeners.add(listener);
+    return () => this.signedInListeners.delete(listener);
+  }
 
   private ensure(): Promise<OtAuthClient> {
     this.starting ??= (async () => {
@@ -206,6 +218,13 @@ export class OtAuthService {
     }
     this.busy.set(false);
     await this.setUpServers();
+    for (const listener of this.signedInListeners) {
+      try {
+        listener();
+      } catch {
+        // a listener must never break sign-in
+      }
+    }
   }
 
   async signOut(): Promise<void> {

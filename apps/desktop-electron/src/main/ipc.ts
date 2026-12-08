@@ -444,6 +444,18 @@ export function registerIpc(context: IpcContext): void {
     return context.shares.deleteShare(input["serverId"], input["id"], input["mode"]);
   });
 
+  handle(CHANNELS.jellyfinExportSession, (serverId: unknown) => context.jellyfin.exportSession(String(serverId ?? '')));
+
+  handle(CHANNELS.jellyfinImportSession, (args: unknown) => {
+    const input = (args ?? {}) as { serverId?: unknown; session?: Record<string, unknown> };
+    const session = input.session ?? {};
+    return context.jellyfin.importSession(String(input.serverId ?? ''), {
+      userId: String(session['userId'] ?? ''),
+      token: String(session['token'] ?? ''),
+      userName: typeof session['userName'] === 'string' ? session['userName'] : null,
+    });
+  });
+
   handle(CHANNELS.jellyfinEncryptionAvailable, () => context.jellyfin.encryptionAvailable());
 
   const emptyPodcastImport = (): PodcastImportSummary => ({

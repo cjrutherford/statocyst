@@ -17,6 +17,7 @@ import { UnderwaterBackdropComponent } from './components/underwater-backdrop.co
 import { AudioEngineService } from './core/audio-engine.service';
 import { DeepLinkService } from './core/deep-link.service';
 import { OtAuthService } from './core/ot-auth.service';
+import { ServerSyncService } from './core/server-sync.service';
 import { cancelPendingForRepeatedDestination, isCurrentNavigation } from './core/back-navigation';
 import { bridge, bridgeAvailable, isNativePlatform, isWebPlatform } from './core/bridge';
 import { CarSnapshotStore } from './core/car-snapshot.store';
@@ -701,6 +702,7 @@ export class AppComponent {
   protected readonly toasts = inject(ToastStore);
   private readonly deepLinks = inject(DeepLinkService);
   private readonly account = inject(OtAuthService);
+  private readonly serverSync = inject(ServerSyncService);
   private readonly dialogs = inject(DialogService);
   protected readonly navigation = inject(NavigationStore);
   protected readonly podcastStore = inject(PodcastsStore);
@@ -890,6 +892,7 @@ export class AppComponent {
     // Server health is a network probe. It updates the badge when it answers,
     // but the app has to be usable offline, so it never blocks the shell.
     void this.jellyfin.init();
+    void this.serverSync.start().catch(() => undefined);
     this.ready.set(true);
     performance.mark('statocyst:shell-interactive');
     void bridge()

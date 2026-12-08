@@ -43,6 +43,8 @@ export const CHANNELS = {
   jellyfinQuickConnectPoll: 'jellyfin:quick-connect-poll',
   jellyfinQuickConnectLogin: 'jellyfin:quick-connect-login',
   jellyfinEncryptionAvailable: 'jellyfin:encryption-available',
+  jellyfinExportSession: 'jellyfin:export-session',
+  jellyfinImportSession: 'jellyfin:import-session',
 
   relayPair: 'relay:pair',
   relayStatus: 'relay:status',

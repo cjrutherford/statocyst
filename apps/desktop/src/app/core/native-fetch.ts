@@ -10,6 +10,15 @@ import { CapacitorHttp } from '@capacitor/core';
  *
  * Only string bodies are supported (the OAuth calls send form-encoded strings). Network failures reject, like `fetch`.
  */
+/** JSON bodies go as an object so CapacitorHttp serialises them once (a string would be sent double-encoded). */
+function parseJson(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
+}
+
 export const nativeFetch: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const headers: Record<string, string> = {};
@@ -17,12 +26,13 @@ export const nativeFetch: typeof fetch = async (input, init) => {
   const body = init?.body;
   if (body != null && typeof body !== 'string') throw new TypeError('nativeFetch only sends string bodies.');
   const form = (headers['content-type'] ?? '').includes('application/x-www-form-urlencoded');
+  const json = (headers['content-type'] ?? '').includes('application/json');
   const result = await CapacitorHttp.request({
     url,
     method: init?.method ?? 'GET',
     headers,
     // Form bodies go as an object: CapacitorHttp form-encodes each field natively on Android and iOS.
-    data: body == null ? undefined : form ? Object.fromEntries(new URLSearchParams(body)) : body,
+    data: body == null ? undefined : form ? Object.fromEntries(new URLSearchParams(body)) : json ? parseJson(body) : body,
     responseType: 'text',
   });
   const text = typeof result.data === 'string' ? result.data : JSON.stringify(result.data ?? null);

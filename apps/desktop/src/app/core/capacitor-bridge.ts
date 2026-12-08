@@ -1706,6 +1706,34 @@ export class CapacitorBridge {
       }
     },
     encryptionAvailable: async () => true,
+    exportSession: async (serverId: string) => {
+      const server = this.loadServers().find((x) => x.id === serverId);
+      if (!server) return { ok: false, error: { code: 'NOT_FOUND' as const, message: 'Server not found' } };
+      try {
+        const session = await this.plugin()?.getSession?.({ serverId: this.nativeServerId(server) });
+        if (!session?.token) return { ok: false, error: { code: 'NOT_FOUND' as const, message: 'Not signed in' } };
+        return { ok: true, value: { url: String(session.url ?? server.url), userId: String(session.userId ?? ''), token: String(session.token) } };
+      } catch {
+        return { ok: false, error: { code: 'NOT_FOUND' as const, message: 'Not signed in' } };
+      }
+    },
+    importSession: async (serverId: string, session: { userId: string; token: string; userName?: string | null }) => {
+      const servers = this.loadServers();
+      const server = servers.find((x) => x.id === serverId);
+      if (!server) return { ok: false, error: { code: 'NOT_FOUND' as const, message: 'Server not found' } };
+      if (!session.token || !session.userId) {
+        return { ok: false, error: { code: 'AUTH_FAILED' as const, message: 'The session is incomplete' } };
+      }
+      try {
+        await this.persistLogin(server, { accessToken: session.token, userId: session.userId });
+        server.connected = true;
+        server.userName = session.userName ?? server.userName;
+        this.saveServers(servers);
+        return { ok: true, value: server };
+      } catch (error) {
+        return { ok: false, error: { code: 'INTERNAL_ERROR' as const, message: String(error) } };
+      }
+    },
   };
 
   private toQueueSnapshot(raw: any): DownloadQueueSnapshot {

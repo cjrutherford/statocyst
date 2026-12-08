@@ -2,6 +2,8 @@ import type {
   JellyfinError,
   JellyfinResult,
   JellyfinServerView,
+  JellyfinSessionExport,
+  JellyfinSessionImport,
   JellyfinSyncSummary,
 } from '@statocyst/contracts';
 import {
@@ -273,6 +275,38 @@ export class JellyfinService {
       });
       await this.options.database.touchJellyfinServer(server.id);
       this.options.logger.info('jellyfin.server.connected', { id: server.id, user: auth.user.id, method: 'quick-connect' });
+      return ok(toView(server, await this.options.database.getJellyfinAccount(server.id)));
+    } catch (error) {
+      return fail(mapError(error).code, mapError(error).message);
+    }
+  }
+
+  /** The stored session of one server, decrypted, for the account sync's token vault. */
+  async exportSession(serverId: string): Promise<JellyfinResult<JellyfinSessionExport>> {
+    const session = await this.resolveServerSession(serverId);
+    const account = session ? await this.options.database.getJellyfinAccount(serverId) : null;
+    if (!session || !account) return fail('NOT_FOUND', 'The server is not signed in');
+    return ok({ url: session.serverUrl, userId: account.userId, token: session.token });
+  }
+
+  /** Stores a session the account sync restored (vault token, Quick Connect or the Statocyst plugin). */
+  async importSession(serverId: string, session: JellyfinSessionImport): Promise<JellyfinResult<JellyfinServerView>> {
+    if (!session.token || !session.userId) return fail('AUTH_FAILED', 'The session is incomplete');
+    const server = await this.options.database.getJellyfinServer(serverId);
+    if (!server) return fail('NOT_FOUND', 'The server does not exist');
+    if (!(await this.options.codec.isAvailable())) {
+      return fail('CREDENTIAL_STORAGE_UNAVAILABLE', 'No secure credential storage is available, so the login cannot be saved');
+    }
+    try {
+      const tokenCiphertext = await this.options.codec.encrypt(session.token);
+      await this.options.database.saveJellyfinAccount({
+        serverId: server.id,
+        userId: session.userId,
+        userName: session.userName ?? '',
+        tokenCiphertext,
+      });
+      await this.options.database.touchJellyfinServer(server.id);
+      this.options.logger.info('jellyfin.server.connected', { id: server.id, user: session.userId, method: 'account-sync' });
       return ok(toView(server, await this.options.database.getJellyfinAccount(server.id)));
     } catch (error) {
       return fail(mapError(error).code, mapError(error).message);
