@@ -2,7 +2,8 @@ import { Injectable, inject, signal } from '@angular/core';
 import { DEFAULT_RELAY_API_BASE, parseAuthCallbackQuery, type AuthCallbackLink } from '@statocyst/contracts';
 import { WEB_BUILD } from '../../environments/environment';
 import { runAccountSetup, ConnectorsError, type SetupResult } from './account-setup';
-import { bridge, bridgeAvailable, nativePlatform } from './bridge';
+import { bridge, bridgeAvailable, isNativePlatform, nativePlatform } from './bridge';
+import { nativeFetch } from './native-fetch';
 import { JellyfinStore } from './jellyfin.store';
 import {
   OtAuthClient,
@@ -14,6 +15,7 @@ import {
 } from './ot-auth';
 import { RelayStore } from './relay.store';
 import { ToastStore } from './toast.store';
+import { requestWebTicket, relayLoginUrl } from './relay-dashboard';
 
 const PENDING_KEY = 'statocyst.ot.pending';
 const WEB_REFRESH_KEY = 'statocyst.ot.refresh';
@@ -121,6 +123,7 @@ export class OtAuthService {
   readonly setupState = signal<AccountSetupState>('idle');
   readonly setupResults = signal<readonly SetupResult[]>([]);
   readonly isWeb = WEB_BUILD;
+  readonly dashboardBusy = signal(false);
 
   private client: OtAuthClient | null = null;
   private starting: Promise<OtAuthClient> | null = null;
@@ -130,7 +133,8 @@ export class OtAuthService {
       const vault = await chooseVault();
       const client = new OtAuthClient({
         config: otConfig(WEB_BUILD, storage('local') ?? undefined, typeof location !== 'undefined' ? location.origin : undefined),
-        fetch: (...args) => fetch(...args),
+        // Android/iOS: the WebView origin is not allowed by OT's gateway, so token calls go through native HTTP.
+        fetch: !WEB_BUILD && isNativePlatform() ? nativeFetch : (...args) => fetch(...args),
         vault,
         pending: new SessionPending(),
         openAuthorize: async (url) => {
@@ -244,6 +248,72 @@ export class OtAuthService {
       this.error.set(
         error instanceof ConnectorsError || error instanceof OtAuthError ? error.message : 'Could not set up your servers.',
       );
+    }
+  }
+
+  /**
+   * Opens the relay's web dashboard signed in through a one-time ticket (falls back to the normal sign-in page).
+   * Must be called straight from a click: on the web the popup is opened before the first await.
+   */
+  async openRelayDashboard(path = '/billing'): Promise<void> {
+    if (this.dashboardBusy()) return;
+    if (!this.signedIn()) {
+      await this.signIn();
+      return;
+    }
+    const native = !WEB_BUILD && isNativePlatform();
+    const web = WEB_BUILD;
+    // Only the native app receives statocyst://relay/done (Electron registers the scheme only when packaged and does not forward it).
+    const client = native ? 'app' : 'web';
+    const popup = web && typeof window !== 'undefined' ? window.open('', '_blank') : null;
+    this.dashboardBusy.set(true);
+    let url = relayLoginUrl(relayApiBase(), path);
+    try {
+      const auth = await this.ensure();
+      // Window fetch: the relay's /v1/me CORS allows any origin, and it is the same fetch account setup uses.
+      const ticket = await requestWebTicket({ fetch: (...args) => fetch(...args), apiBase: relayApiBase(), auth }, path, client);
+      url = ticket.url;
+      if (web) {
+        if (popup && !popup.closed) popup.location.href = url;
+        else window.location.assign(url);
+      } else if (native) {
+        const { Browser } = await import('@capacitor/browser');
+        await Browser.open({ url });
+      } else {
+        const opened = await bridge().app.openExternal(url);
+        if (!opened.ok) throw new Error('browser');
+      }
+    } catch {
+      popup?.close();
+      this.toasts.error('Could not open your relay account', 'Try again in a moment.');
+    } finally {
+      this.dashboardBusy.set(false);
+    }
+  }
+
+  /** `statocyst://relay/done` or the browser sheet being dismissed: close the sheet and refresh the relayed servers. */
+  async handleRelayDone(): Promise<void> {
+    if (isNativePlatform()) {
+      try {
+        const { Browser } = await import('@capacitor/browser');
+        await Browser.close();
+      } catch {
+        // already closed, or not supported
+      }
+    }
+    if (this.signedIn()) await this.setUpServers();
+  }
+
+  /** Native only: refreshes the servers when the browser sheet is dismissed. Call once at startup. */
+  async watchBrowserSheet(): Promise<void> {
+    if (!isNativePlatform()) return;
+    try {
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.addListener('browserFinished', () => {
+        if (this.signedIn()) void this.setUpServers();
+      });
+    } catch {
+      // plugin unavailable
     }
   }
 }
