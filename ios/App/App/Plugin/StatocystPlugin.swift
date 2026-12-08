@@ -63,6 +63,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         CAPPluginMethod(name: "cancelImport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listSessions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeServerData", returnType: CAPPluginReturnPromise),
@@ -1192,6 +1193,21 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
             ]
         }
         call.resolve(["sessions": sessions])
+    }
+
+    /// One server's session including its token, for the account sync's token vault. Rejects when there is none.
+    @objc func getSession(_ call: CAPPluginCall) {
+        let serverId = call.getString("serverId") ?? ""
+        guard !serverId.isEmpty, let session = JellyfinSessions.get(serverId), !session.token.isEmpty else {
+            call.reject("No session")
+            return
+        }
+        call.resolve([
+            "serverId": session.serverId,
+            "url": session.url,
+            "userId": session.userId,
+            "token": session.token,
+        ])
     }
 
     @objc func removeSession(_ call: CAPPluginCall) {

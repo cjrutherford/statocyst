@@ -34,6 +34,16 @@ describe('nativeFetch', () => {
     expect(request.mock.calls[0][0].data).toBe('x=1');
   });
 
+  it('sends a JSON body as an object so it is serialised once', async () => {
+    request.mockResolvedValue({ status: 200, headers: {}, data: '{}' });
+    await nativeFetch('https://jf.example/StatocystRelay/Account/SignIn', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ assertion: 'a.b.c' }),
+    });
+    expect(request.mock.calls[0][0].data).toEqual({ assertion: 'a.b.c' });
+  });
+
   it('handles empty responses and rejects on network failure', async () => {
     request.mockResolvedValueOnce({ status: 204, headers: {}, data: '' });
     expect((await nativeFetch('https://ot.example/api/oauth/revoke', { method: 'POST' })).status).toBe(204);

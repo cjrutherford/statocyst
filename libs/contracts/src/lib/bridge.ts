@@ -399,6 +399,25 @@ export interface JellyfinBridge {
   pollQuickConnect(url: string, secret: string): Promise<JellyfinResult<{ authenticated: boolean }>>;
   loginWithQuickConnect(url: string, secret: string): Promise<JellyfinResult<JellyfinServerView>>;
   encryptionAvailable(): Promise<boolean>;
+  /**
+   * Reads one server's stored session so the account sync can seal it into the token vault. The token is returned to the
+   * renderer only for that purpose and is never logged or persisted there. `NOT_FOUND` when signed out.
+   */
+  exportSession(serverId: string): Promise<JellyfinResult<JellyfinSessionExport>>;
+  /** Stores a session obtained by the account sync (vault token, Quick Connect or the Statocyst plugin) for a known server. */
+  importSession(serverId: string, session: JellyfinSessionImport): Promise<JellyfinResult<JellyfinServerView>>;
+}
+
+export interface JellyfinSessionExport {
+  url: string;
+  userId: string;
+  token: string;
+}
+
+export interface JellyfinSessionImport {
+  userId: string;
+  token: string;
+  userName?: string | null;
 }
 
 /** Why a relay pairing or status call failed. Mirrors PROTOCOL.md plus transport failures. */

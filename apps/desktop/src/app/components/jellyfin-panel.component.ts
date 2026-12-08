@@ -12,6 +12,7 @@ import type { JellyfinServerView } from '@statocyst/contracts';
 import { JellyfinStore } from '../core/jellyfin.store';
 import { formatPairingCode } from '../core/relay-messages';
 import { RelayStore } from '../core/relay.store';
+import { ServerSyncService } from '../core/server-sync.service';
 import { ShareStore } from '../core/share.store';
 import { ToastStore } from '../core/toast.store';
 import { isWebPlatform } from '../core/bridge';
@@ -47,6 +48,10 @@ import { isWebPlatform } from '../core/bridge';
           </div>
           @if (server.connected) {
             <span class="health health--ok"><sc-icon name="check" /> Connected</span>
+          } @else if (serverSync.statusOf(server) === 'needs-signin') {
+            <span class="health" title="This server came from your Statocyst account but could not sign in automatically">Needs sign-in</span>
+          } @else if (serverSync.statusOf(server) === 'signing-in') {
+            <span class="health">Signing in…</span>
           } @else {
             <span class="health">Not signed in</span>
           }
@@ -577,6 +582,7 @@ import { isWebPlatform } from '../core/bridge';
 })
 export class JellyfinPanelComponent implements OnInit, OnDestroy {
   protected readonly jellyfin = inject(JellyfinStore);
+  protected readonly serverSync = inject(ServerSyncService);
   protected readonly isWeb = isWebPlatform();
   protected readonly relay = inject(RelayStore);
   protected readonly shares = inject(ShareStore);

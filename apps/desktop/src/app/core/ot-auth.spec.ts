@@ -144,3 +144,61 @@ describe('sign out', () => {
     expect(h.stored()).toBeNull();
   });
 });
+
+describe('jellyfin assertion and vault key grants', () => {
+  const sid = 'ab'.repeat(16);
+  const signedIn = async (extra: (url: string, init: RequestInit) => Response | null) => {
+    const h = harness((url, init) => extra(url, init) ?? json(200, { access_token: jwt({ sub: 'u1', email: 'a@b.c' }), refresh_token: 'rt1', expires_in: 900 }));
+    h.setStored('rt0');
+    await h.client.restore();
+    return h;
+  };
+
+  it('sends the grant with server_id and stores the rotated refresh token before returning', async () => {
+    const h = await signedIn(() => json(200, { jellyfin_assertion: 'jwt.assertion.x', refresh_token: 'rt-rotated' }));
+    expect(await h.client.jellyfinAssertion(sid)).toBe('jwt.assertion.x');
+    const body = new URLSearchParams(h.calls[0].body);
+    expect(Object.fromEntries(body)).toMatchObject({
+      grant_type: 'urn:statocyst:params:oauth:grant-type:jellyfin-assertion',
+      refresh_token: 'rt0',
+      client_id: 'statocyst',
+      server_id: sid,
+    });
+    expect(h.stored()).toBe('rt-rotated');
+  });
+
+  it('runs grants one at a time and uses the rotated token for the next', async () => {
+    let n = 0;
+    const h = await signedIn(() => json(200, { jellyfin_assertion: `a${n}`, refresh_token: `rt-${++n}` }));
+    await Promise.all([h.client.jellyfinAssertion(sid), h.client.jellyfinAssertion(sid)]);
+    expect(new URLSearchParams(h.calls[0].body).get('refresh_token')).toBe('rt0');
+    expect(new URLSearchParams(h.calls[1].body).get('refresh_token')).toBe('rt-1');
+    expect(h.stored()).toBe('rt-2');
+  });
+
+  it('caches the vault key in memory, and wipes it on sign-out', async () => {
+    let issued = 0;
+    const h = await signedIn((url) => (url.endsWith('/token') ? (issued++, json(200, { vault_key: 'KEY', vault_key_id: 'v1', refresh_token: `rt-${issued}` })) : null));
+    expect(await h.client.vaultKey()).toEqual({ id: 'v1', key: 'KEY' });
+    expect(await h.client.vaultKey()).toEqual({ id: 'v1', key: 'KEY' });
+    expect(issued).toBe(1);
+    expect(h.stored()).toBe('rt-1');
+    await h.client.signOut();
+    expect(h.stored()).toBeNull();
+    await expect(h.client.vaultKey()).rejects.toMatchObject({ code: 'not_signed_in' });
+  });
+
+  it('treats 503 temporarily_unavailable as no vault, not an error', async () => {
+    const h = await signedIn(() => json(503, { error: 'temporarily_unavailable' }));
+    expect(await h.client.vaultKey()).toBeNull();
+    expect(await h.client.vaultKey()).toBeNull();
+    expect(h.calls.length).toBe(1);
+    expect(h.stored()).toBe('rt0');
+  });
+
+  it('drops the session when the refresh token is refused', async () => {
+    const h = await signedIn(() => json(400, { error: 'invalid_grant' }));
+    await expect(h.client.jellyfinAssertion(sid)).rejects.toMatchObject({ code: 'invalid_grant' });
+    expect(h.client.snapshot().signedIn).toBe(false);
+  });
+});

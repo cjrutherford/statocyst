@@ -1362,6 +1362,27 @@ class StatocystPlugin : Plugin() {
         call.resolve(JSObject().put("sessions", sessions))
     }
 
+    /**
+     * Returns one server's session including its token, for the account sync's token vault (the token is sealed
+     * with the account vault key in the WebView and never stored there). Rejects when there is no session.
+     */
+    @PluginMethod
+    fun getSession(call: PluginCall) {
+        val serverId = call.getString("serverId") ?: ""
+        val session = JellyfinSessions.get(context, serverId)
+        if (session == null || session.token.isEmpty()) {
+            call.reject("No session")
+            return
+        }
+        call.resolve(
+            JSObject()
+                .put("serverId", session.serverId)
+                .put("url", session.url)
+                .put("userId", session.userId)
+                .put("token", session.token),
+        )
+    }
+
     /** Forgets one server's session; its tracks stay so the user can sign back in. */
     @PluginMethod
     fun removeSession(call: PluginCall) {
