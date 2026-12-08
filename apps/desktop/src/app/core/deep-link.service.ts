@@ -12,6 +12,7 @@ import {
 import { bridge, bridgeAvailable, isNativePlatform } from './bridge';
 import { JellyfinStore } from './jellyfin.store';
 import { LibraryStore } from './library.store';
+import { isRelayDoneLink } from './relay-dashboard';
 import { OtAuthService } from './ot-auth.service';
 import { PlaybackStore } from './playback.store';
 import { ToastStore } from './toast.store';
@@ -63,6 +64,7 @@ export class DeepLinkService {
     this.started = true;
     if (isNativePlatform()) {
       void import('@capacitor/app').then(async ({ App }) => {
+        void this.account.watchBrowserSheet();
         await App.addListener('appUrlOpen', (event) => void this.openUrl(event.url));
         const launch = await App.getLaunchUrl();
         if (launch?.url) void this.openUrl(launch.url);
@@ -74,6 +76,10 @@ export class DeepLinkService {
 
   /** A raw URL from a native source: parsed strictly, anything else ignored with a log line. */
   async openUrl(raw: string): Promise<void> {
+    if (isRelayDoneLink(raw)) {
+      await this.account.handleRelayDone();
+      return;
+    }
     const callback = parseAuthCallback(raw);
     if (callback) {
       await this.account.handleCallback(callback);

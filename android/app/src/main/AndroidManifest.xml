@@ -53,6 +53,15 @@
                 <data android:scheme="statocyst" android:host="auth" />
             </intent-filter>
 
+
+            <!-- statocyst://relay/done: the relay dashboard sends the browser here after checkout. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="statocyst" android:host="relay" />
+            </intent-filter>
+
         </activity>
 
         <!-- Custom Android Automotive OS surface. MainActivity launches this only
