@@ -239,9 +239,25 @@ class PlaybackService : MediaLibraryService() {
                 if (!moved) skipFailedItem(PlaybackException("file gone", null, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND))
                 return@launch
             }
-            player.replaceMediaItem(index, fresh.buildUpon().setMediaId(item.mediaId).build())
+            replaceKeepingOrder(index, fresh.buildUpon().setMediaId(item.mediaId).build())
             player.seekTo(index, position)
             player.prepare()
+        }
+    }
+
+    /**
+     * Swaps the item at [index] for [item] (a new source for the same queue slot) without
+     * disturbing the play order. A new URI cannot be updated in place, so ExoPlayer adds the
+     * new item and removes the old one, and the default shuffle order puts the added item at a
+     * random point in the play order. Done on every song change and prefetch, that left songs
+     * behind the one playing, and shuffle play reported "Queue ended" a few songs in with the
+     * rest of the queue unplayed. The swap keeps every index, so the saved order still fits.
+     */
+    private fun replaceKeepingOrder(index: Int, item: MediaItem) {
+        val order = currentShuffleOrder()
+        player.replaceMediaItem(index, item)
+        if (ShuffleOrders.isPermutation(order, player.mediaItemCount)) {
+            player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
         }
     }
 
@@ -287,7 +303,7 @@ class PlaybackService : MediaLibraryService() {
                 val isCurrent = index == player.currentMediaItemIndex
                 val position = resumeAtMs ?: player.currentPosition
                 if (isCurrent && JellyfinAuth.isTranscodeUrl(newUri) && position > TRANSCODE_START_MS) return@launch
-                player.replaceMediaItem(index, fresh.buildUpon().setMediaId(old.mediaId).build())
+                replaceKeepingOrder(index, fresh.buildUpon().setMediaId(old.mediaId).build())
                 if (isCurrent) player.seekTo(index, position)
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "refreshItem failed", e)
@@ -353,7 +369,7 @@ class PlaybackService : MediaLibraryService() {
                     delay(backoff(attempt++))
                     continue
                 }
-                player.replaceMediaItem(index, fresh.buildUpon().setMediaId(current.mediaId).build())
+                replaceKeepingOrder(index, fresh.buildUpon().setMediaId(current.mediaId).build())
                 player.seekTo(index, position)
                 player.prepare()
                 // Give the new source time to buffer before judging it failed.
