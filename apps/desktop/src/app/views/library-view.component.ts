@@ -56,44 +56,44 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         @if (!library.isEmpty()) {
           <div class="actions">
             @if (!isWeb) {
-              <button
+              <button title="Import files" aria-label="Import files"
                 type="button"
                 class="btn"
                 [disabled]="library.importing()"
                 (click)="library.pickFiles()"
               >
                 <sc-icon name="file-plus" />
-                Import files
+                <span>Import files</span>
               </button>
-              <button
+              <button title="Import folder" aria-label="Import folder"
                 type="button"
                 class="btn"
                 [disabled]="library.importing()"
                 (click)="library.pickFolder()"
               >
                 <sc-icon name="folder" />
-                Import folder
+                <span>Import folder</span>
               </button>
             }
             @if (!isNative() && !isWeb) {
-              <button
+              <button title="Load demo" aria-label="Load demo"
                 type="button"
                 class="btn btn--quiet"
                 [disabled]="library.importing()"
                 (click)="library.importDemo()"
               >
                 <sc-icon name="sparkles" />
-                Load demo
+                <span>Load demo</span>
               </button>
             }
-            <button
+            <button title="Shuffle all" aria-label="Shuffle all"
               type="button"
               class="btn btn--primary"
               [disabled]="filtered().length === 0"
               (click)="shuffleAll()"
             >
               <sc-icon name="shuffle" />
-              Shuffle all
+              <span>Shuffle all</span>
             </button>
           </div>
         }
@@ -217,7 +217,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               <input
                 id="library-search"
                 type="search"
-                [placeholder]="narrow() ? 'Search' : 'Search library'"
+                [placeholder]="phone() ? 'Search' : 'Search library'"
                 [value]="search()"
                 (input)="onSearchInput($event)"
               />
@@ -345,9 +345,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                   </tr>
                 </thead>
                 <tbody #tbody>
+                  <!-- A colspan would create phantom columns when mobile hides desktop fields. -->
                   @if (topSpacer() > 0) {
-                    <tr class="row-spacer" aria-hidden="true">
-                      <td [attr.colspan]="selectMode() ? 7 : 6" [style.height.px]="topSpacer()"></td>
+                    <tr class="row-spacer" aria-hidden="true" [style.height.px]="topSpacer()">
+                      <td></td>
                     </tr>
                   }
                   @for (track of visibleTracks(); track track.id; let index = $index) {
@@ -357,7 +358,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                       [class.is-missing]="track.missing"
                       [class.is-selected]="selected().has(track.id)"
                       (click)="onRowClick(track, $event)"
-                      (dblclick)="play(track)"
+                      (dblclick)="!phone() && !selectMode() && play(track)"
                       (pointerdown)="onRowPointerDown(track, $event)"
                       (pointerup)="onRowPointerUp()"
                       (pointercancel)="onRowPointerUp()"
@@ -384,29 +385,52 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                           <span class="index">{{ startIndex() + index + 1 }}</span>
                         }
                       </td>
-                      <td>
-                        <div class="track-cell">
-                          <sc-artwork [track]="track" size="sm" />
-                          <div class="track-cell__text">
-                            <span class="track-cell__title">
-                              {{ track.title }}
-                              @if (downloads.isDownloaded()(track.id)) {
-                                <span class="dl-badge" title="Available offline">
-                                  <sc-icon name="download" />
-                                </span>
-                              }
+                      <td class="col-song">
+                        @if (phone()) {
+                          <button type="button" class="song"
+                            [attr.aria-label]="(selectMode() ? 'Select ' : 'Play ') + track.title + ' by ' + track.artist"
+                            [attr.aria-pressed]="selectMode() ? selected().has(track.id) : null"
+                            (click)="onSongTap(track, $event)">
+                            <sc-artwork [track]="track" size="sm" />
+                            <span class="song__text">
+                              <span class="track-cell__title">{{ track.title }}</span>
+                              <span class="track-cell__artist">
+                                @if (downloads.isDownloaded()(track.id)) {
+                                  <sc-icon name="download" aria-label="Available offline" />
+                                }
+                                {{ track.artist }}
+                              </span>
                             </span>
-                            <span class="track-cell__artist">
-                              {{ track.artist }}
-                              @if (track.year) {
-                                <span class="dot">·</span> {{ track.year }}
-                              }
-                              @if (track.sizeBytes) {
-                                <span class="dot">·</span> {{ formatBytes(track.sizeBytes) }}
-                              }
-                            </span>
+                            @if (downloads.supported && downloads.isDownloading()(track.id)) {
+                              <span class="dl-ring" [style.--progress]="downloadPercent(track.id)"></span>
+                            } @else if (!selectMode()) {
+                              <span class="song__time">{{ formatDuration(track.durationMs) }}</span>
+                            }
+                          </button>
+                        } @else {
+                          <div class="track-cell">
+                            <sc-artwork [track]="track" size="sm" />
+                            <div class="track-cell__text">
+                              <span class="track-cell__title">
+                                {{ track.title }}
+                                @if (downloads.isDownloaded()(track.id)) {
+                                  <span class="dl-badge" title="Available offline">
+                                    <sc-icon name="download" />
+                                  </span>
+                                }
+                              </span>
+                              <span class="track-cell__artist">
+                                {{ track.artist }}
+                                @if (track.year) {
+                                  <span class="dot">·</span> {{ track.year }}
+                                }
+                                @if (track.sizeBytes) {
+                                  <span class="dot">·</span> {{ formatBytes(track.sizeBytes) }}
+                                }
+                              </span>
+                            </div>
                           </div>
-                        </div>
+                        }
                       </td>
                       <td class="col-album">
                         <span class="album-name">{{ track.album }}</span>
@@ -418,14 +442,16 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                       <td class="col-duration">{{ formatDuration(track.durationMs) }}</td>
                       <td class="col-actions">
                         <div class="row-actions">
-                          <button
-                            type="button"
-                            class="icon-btn icon-btn--play"
-                            [attr.aria-label]="'Play ' + track.title"
-                            (click)="play(track)"
-                          >
-                            <sc-icon name="play" />
-                          </button>
+                          @if (!phone()) {
+                            <button
+                              type="button"
+                              class="icon-btn icon-btn--play"
+                              [attr.aria-label]="'Play ' + track.title"
+                              (click)="play(track)"
+                            >
+                              <sc-icon name="play" />
+                            </button>
+                          }
                           <button
                             type="button"
                             class="icon-btn"
@@ -433,9 +459,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                             title="More"
                             (click)="openContextMenu(track, $event); $event.stopPropagation()"
                           >
-                            <sc-icon name="down" />
+                            <sc-icon [name]="phone() ? 'more' : 'down'" />
                           </button>
-                          @if (downloads.supported && track.sourceId !== 'local' && downloads.isDownloading()(track.id)) {
+                          @if (!phone() && downloads.supported && track.sourceId !== 'local' && downloads.isDownloading()(track.id)) {
                             <span class="dl-ring" [style.--progress]="downloadPercent(track.id)"></span>
                           }
                         </div>
@@ -443,8 +469,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                     </tr>
                   }
                   @if (bottomSpacer() > 0) {
-                    <tr class="row-spacer" aria-hidden="true">
-                      <td [attr.colspan]="selectMode() ? 7 : 6" [style.height.px]="bottomSpacer()"></td>
+                    <tr class="row-spacer" aria-hidden="true" [style.height.px]="bottomSpacer()">
+                      <td></td>
                     </tr>
                   }
                 </tbody>
@@ -1707,55 +1733,30 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           grid-template-columns: minmax(0, 1fr);
         }
         .view__head {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
+          align-items: center;
           gap: 6px;
-          align-items: start;
         }
-        h1 {
-          font-size: 1.5rem;
-          margin: 0;
-        }
-        /* One horizontally scrolling action row instead of a wrapped stack of buttons. */
-        .actions {
-          flex-wrap: nowrap;
-          overflow-x: auto;
-          gap: 8px;
-          margin: 0 -14px;
-          padding: 2px 14px;
-          scrollbar-width: none;
-        }
-        .actions::-webkit-scrollbar {
-          display: none;
-        }
+        h1 { font-size: 1.5rem; margin: 0; }
+        .actions { gap: 4px; }
         .actions .btn {
-          flex: none;
-          white-space: nowrap;
-        }
-      }
-      @media (max-width: 560px) {
-        /* Wrap actions before a label would be clipped. */
-        .actions {
-          flex-wrap: wrap;
-          overflow-x: visible;
-          margin: 0;
-          padding: 0;
-        }
-        .actions .btn {
-          flex: 1 1 calc(50% - 4px);
-          padding-inline: 6px;
           min-height: 44px;
+          min-width: 44px;
           justify-content: center;
+          padding-inline: 10px;
+          font-size: 1rem;
         }
+        .actions .btn:not(.btn--primary) {
+          border-color: transparent;
+          background: transparent;
+          color: var(--muted);
+        }
+        .actions .btn:not(.btn--primary) span { display: none; }
+        .actions .btn--primary span { font-size: 0.82rem; }
+      }
+      @media (max-width: 380px) {
+        .actions .btn--primary span { display: none; }
       }
       @media (max-width: 360px) {
-        /* Search sits above the filters instead of sharing one cramped row. */
-        .browser__bar .toolbar {
-          flex-wrap: wrap;
-        }
-        .browser__bar .toolbar .search {
-          flex: 1 1 100%;
-        }
         .import-panel,
         .import-progress {
           padding: 4px 10px;
@@ -1816,19 +1817,67 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           width: 100%;
           padding: 2px;
         }
+        .mode-tabs button span { padding-inline: 4px; }
         .mode-tabs button {
           min-height: 44px;
           flex: 1;
           justify-content: center;
           gap: 4px;
-          padding: 4px 6px;
+          padding: 4px 2px;
           font-size: 0.8rem;
         }
         .track-table { table-layout: fixed; }
         .album-grid, .artist-grid { grid-template-columns: repeat(auto-fill, minmax(min(132px, 45%), 1fr)); gap: 12px; }
-        .col-actions { width: 108px; }
-        .row-actions { gap: 4px; }
-        .track-cell { gap: 8px; }
+        .table-wrap {
+          margin-inline: -14px;
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+        }
+        .col-actions { width: 52px; }
+        .row-actions { justify-content: start; }
+        .row-actions .icon-btn {
+          width: 44px;
+          height: 44px;
+          font-size: 1.2rem;
+        }
+        .row-actions .icon-btn::after { inset: 0; }
+        .song {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          width: 100%;
+          min-width: 0;
+          height: 60px;
+          padding: 0 4px 0 14px;
+          border: 0;
+          background: transparent;
+          color: var(--text);
+          font: inherit;
+          text-align: left;
+          cursor: pointer;
+          touch-action: pan-y;
+        }
+        .song:focus-visible { outline-offset: -3px; }
+        .song__text {
+          flex: 1;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          min-width: 0;
+          gap: 2px;
+          line-height: 1.25;
+        }
+        .song .track-cell__title { font-size: 0.96rem; }
+        .song .track-cell__artist { font-size: 0.82rem; }
+        .song__time {
+          font-size: 0.76rem;
+          font-variant-numeric: tabular-nums;
+          color: var(--muted);
+        }
+        .is-current .song .track-cell__title { color: var(--cyan); }
+        .col-select + .col-song .song { padding-left: 0; }
+        .song .dl-ring { flex: none; }
+        :host-context([data-density='compact']) .song { height: 47px; }
         /* Fixed layout reads column widths from the first row. Keep the
            header in flow even when a virtual spacer precedes the tracks. */
         .track-table th {
@@ -1840,9 +1889,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           overflow: hidden;
           color: transparent;
         }
-        .track-row td {
-          padding-left: 8px;
-          padding-right: 8px;
+        .track-row td,
+        :host-context([data-density='compact']) .track-row td {
+          padding: 0;
+          border-bottom: 1px solid var(--line);
         }
         .col-index,
         .col-duration {
@@ -1857,10 +1907,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
 })
 export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   protected readonly isOnDeviceTrack = isOnDeviceTrack;
-  /** At phone widths of 360px and below the search placeholder is shortened. */
-  protected readonly narrow = signal(
-    typeof matchMedia === 'function' && matchMedia('(max-width: 360px)').matches,
-  );
+  private readonly phoneQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
+  protected readonly phone = signal(this.phoneQuery?.matches ?? false);
+  private readonly updatePhone = (): void => this.phone.set(this.phoneQuery?.matches ?? false);
   protected readonly skeletonRows = [0, 1, 2, 3, 4, 5, 6, 7];
   private static readonly VIRTUAL_THRESHOLD = 200;
   private static readonly OVERSCAN = 10;
@@ -1904,11 +1953,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   // The menu is position:fixed, but an animated ancestor makes it relative to (and clipped by)
   // the scroll area, hiding it behind the mini-player. Hosting it on <body> avoids that.
   ngAfterViewInit(): void {
-    if (typeof matchMedia === 'function') {
-      const query = matchMedia('(max-width: 360px)');
-      const onChange = (): void => this.narrow.set(query.matches);
-      query.addEventListener?.('change', onChange);
-    }
+    this.phoneQuery?.addEventListener('change', this.updatePhone);
     document.body.appendChild(this.contextLayer().nativeElement);
     document.addEventListener('click', this.onBrowseSwipeClick, true);
     document.addEventListener('touchstart', this.clearBrowseSwipeClick, true);
@@ -1930,6 +1975,8 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.phoneQuery?.removeEventListener('change', this.updatePhone);
+    this.onRowPointerUp();
     if (this.scrollFrame) cancelAnimationFrame(this.scrollFrame);
     this.scrollParent?.removeEventListener('scroll', this.onScroll);
     document.removeEventListener('click', this.onBrowseSwipeClick, true);
@@ -2588,12 +2635,23 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     void this.downloads.downloadMany([...titles.keys()], (id) => titles.get(id) ?? '');
   }
 
+  protected onSongTap(track: Track, event: MouseEvent): void {
+    if (this.longPressHandled && event.detail > 0) return;
+    if (this.selectMode()) this.toggleSelect(track.id);
+    else this.play(track);
+  }
+
+  private longPressHandled = false;
+
   protected onRowPointerDown(track: Track, event: PointerEvent): void {
+    this.longPressHandled = false;
+    if ((event.target as HTMLElement)?.closest('.row-actions')) return;
     if (this.selectMode()) return;
     this.longPressMoved = false;
     this.longPressStart = { x: event.clientX, y: event.clientY };
     this.longPressTimer = setTimeout(() => {
       if (this.longPressMoved) return;
+      this.longPressHandled = true;
       this.selectMode.set(true);
       this.toggleSelect(track.id);
       // haptic-ish feedback via vibration if available

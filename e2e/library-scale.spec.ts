@@ -17,8 +17,8 @@ test('large searches keep tracks and artwork grids windowed and reachable', asyn
       ipcMain.removeHandler('library:list');
       ipcMain.handle('library:list', () => Array.from({ length: 10_000 }, (_, i) => ({
         id: 'song-' + i,
-        title: 'Test track ' + i,
-        artist: i < 5000 ? 'Artist One' : 'Artist ' + Math.floor(i / 20),
+        title: 'Test track ' + i + ' with a very long title that should truncate on a phone',
+        artist: i < 5000 ? 'A very long artist name for mobile layouts' : 'Artist ' + Math.floor(i / 20),
         album: 'Album ' + Math.floor(i / 10),
         artworkUrl: null,
         durationMs: 190000,
@@ -31,6 +31,32 @@ test('large searches keep tracks and artwork grids windowed and reachable', asyn
     });
     await page.setViewportSize({ width: 1250, height: 805 });
     await page.reload();
+    await page.setViewportSize({ width: 320, height: 680 });
+    const song = page.locator('.song').first();
+    await expect(song).toBeVisible();
+    const sizes = await song.evaluate((button) => {
+      const row = button.closest('tr')!;
+      const tabs = document.querySelector('.mode-tabs')!;
+      const title = button.querySelector('.track-cell__title')!;
+      const artist = button.querySelector('.track-cell__artist')!;
+      return {
+        rowWidth: row.offsetWidth,
+        rowHeight: row.offsetHeight,
+        textWidth: title.clientWidth,
+        titleClipped: title.scrollWidth > title.clientWidth,
+        artistClipped: artist.scrollWidth > artist.clientWidth,
+        tabOverflow: tabs.scrollWidth - tabs.clientWidth,
+      };
+    });
+    expect(sizes.rowWidth).toBeLessThanOrEqual(320);
+    expect(sizes.rowHeight).toBe(61);
+    expect(sizes.textWidth).toBeGreaterThan(140);
+    expect(sizes.titleClipped && sizes.artistClipped).toBe(true);
+    expect(sizes.tabOverflow).toBeLessThanOrEqual(1);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect(page.locator('.track-row').last()).toBeInViewport();
+    await expect(page.locator('.track-row').last()).toContainText('Test track 9999 ');
+    await page.setViewportSize({ width: 1250, height: 805 });
     await page.locator('#library-search').fill('test track');
     await expect(page.locator('.result-count')).toHaveText('251 artists · 1000 albums · 10000 tracks');
     await expect(page.locator('tr.track-row').first()).toBeVisible();
