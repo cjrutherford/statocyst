@@ -1,32 +1,70 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import type { Track } from '@statocyst/contracts';
+import { WEB_BUILD } from '../../environments/environment';
 import { LibraryStore } from './library.store';
 import { pushNativeUserState } from './native-user-state';
-
-interface StoredPlaylist {
-  id: string;
-  name: string;
-  trackIds: string[];
-  createdAt: number;
-}
-
-const STORAGE_KEY = 'statocyst.playlists';
+import { JellyfinStore } from './jellyfin.store';
+import { OtAuthService } from './ot-auth.service';
+import { PlaylistSync, trackIndex, type StoredPlaylist } from './playlist-sync';
 
 @Injectable({ providedIn: 'root' })
 export class PlaylistsStore {
   private readonly library = inject(LibraryStore);
 
-  private readonly playlists = signal<StoredPlaylist[]>(this.load());
+  private readonly jellyfin = inject(JellyfinStore);
+  private readonly account = inject(OtAuthService);
+  private readonly index = computed(() => trackIndex(this.library.tracks(), this.jellyfin.servers()));
+  private readonly source = signal<{ playlists: StoredPlaylist[]; synced: boolean }>({ playlists: [], synced: false });
+  readonly syncFailed = signal(false);
+  private readonly engine = new PlaylistSync(
+    (() => {
+      try {
+        return localStorage;
+      } catch {
+        return undefined;
+      }
+    })(),
+    (playlists, synced) => this.source.set({ playlists, synced }),
+    (id) => this.index().encode(id),
+    (failed) => this.syncFailed.set(failed),
+    // Web sign-ins are tab-scoped, just like the refresh token.
+    (() => {
+      try {
+        return WEB_BUILD ? sessionStorage : localStorage;
+      } catch {
+        return undefined;
+      }
+    })()
+  );
+
+  readonly all = computed(() => {
+    const { playlists, synced } = this.source();
+    if (!synced || !playlists.length) return playlists;
+    const index = this.index();
+    return playlists.map((p) => ({ ...p, trackIds: p.trackIds.map(index.resolve) }));
+  });
+  readonly count = computed(() => this.all().length);
 
   constructor() {
-    pushNativeUserState({ playlists: this.playlists() });
+    effect(() => pushNativeUserState({ playlists: this.all() }));
   }
 
-  readonly all = this.playlists.asReadonly();
-  readonly count = computed(() => this.playlists().length);
+  async start(): Promise<void> {
+    const client = await this.account.authClient();
+    await client.restore();
+    const session = () => this.engine.session(client, client.snapshot().signedIn);
+    client.subscribe(session);
+    session();
+    const pull = () => {
+      if (!document.hidden) void this.engine.sync();
+    };
+    document.addEventListener('visibilitychange', pull);
+    window.addEventListener('online', pull);
+    window.setInterval(pull, 60_000);
+  }
 
   tracksFor(id: string): Track[] {
-    const playlist = this.playlists().find((p) => p.id === id);
+    const playlist = this.all().find((p) => p.id === id);
     if (!playlist) return [];
     const byId = new Map(this.library.tracks().map((track) => [track.id, track]));
     const seen = new Set<string>();
@@ -38,41 +76,15 @@ export class PlaylistsStore {
   create(name: string, trackIds: string[]): string {
     const id = `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const entry: StoredPlaylist = { id, name: name.trim() || 'Untitled playlist', trackIds: [...new Set(trackIds)], createdAt: Date.now() };
-    this.playlists.update((list) => [entry, ...list]);
-    this.persist();
+    this.engine.edit({ kind: 'create', playlist: entry });
     return id;
   }
 
   rename(id: string, name: string): void {
-    this.playlists.update((list) => list.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)));
-    this.persist();
+    if (name.trim()) this.engine.edit({ kind: 'rename', id, name: name.trim() });
   }
 
   remove(id: string): void {
-    this.playlists.update((list) => list.filter((p) => p.id !== id));
-    this.persist();
-  }
-
-  private persist(): void {
-    pushNativeUserState({ playlists: this.playlists() });
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.playlists()));
-    } catch {
-      /* ignore quota errors */
-    }
-  }
-
-  private load(): StoredPlaylist[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((p): p is StoredPlaylist => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.trackIds))
-        .map((p) => ({ ...p, trackIds: p.trackIds.filter((v): v is string => typeof v === 'string') }));
-    } catch {
-      return [];
-    }
+    this.engine.edit({ kind: 'remove', id });
   }
 }

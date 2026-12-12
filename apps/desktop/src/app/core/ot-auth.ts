@@ -337,6 +337,11 @@ export class OtAuthClient {
     }) as Promise<T | null | undefined>;
   }
 
+  /** Uses the Settings account origin and its native HTTP transport on mobile. */
+  playlistRequest(init: RequestInit): Promise<Response> {
+    return this.deps.fetch(`${this.deps.config.oauthBase}/playlists`, init);
+  }
+
   /** Drops the cached access token so the next call refreshes (used after a 401 from the relay). */
   invalidateAccessToken(): void {
     this.accessToken = null;
