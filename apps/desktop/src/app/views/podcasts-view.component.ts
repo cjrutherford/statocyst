@@ -981,34 +981,27 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         gap: 7px;
       }
       .podcast-tabs {
-        display: inline-flex;
+        display: flex;
         gap: 4px;
-        padding: 4px;
-        justify-self: start;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        background: var(--surface-1);
+        border-bottom: 1px solid var(--line);
       }
       .podcast-tab {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         border: 0;
-        border-radius: 999px;
         background: transparent;
         color: var(--muted);
-        padding: 7px 16px;
+        padding: 8px 16px;
         font: inherit;
-        font-size: 0.82rem;
+        font-size: 0.84rem;
         cursor: pointer;
       }
-      .podcast-tab:hover {
-        color: var(--text);
-      }
+      .podcast-tab:hover { color: var(--text); }
       .podcast-tab.is-active {
-        background: var(--surface-row-hover);
-        color: var(--text);
-        box-shadow: inset 0 0 0 1px var(--line-strong);
+        font-weight: 650;
+        color: var(--cyan);
+        box-shadow: inset 0 -3px var(--cyan);
       }
       .podcast-tab__count {
         padding: 0 6px;
@@ -1378,34 +1371,6 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
-      }
-      .chip-toggle {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        border: 1px solid var(--line);
-        background: var(--surface-1);
-        color: var(--muted);
-        font: inherit;
-        font-size: 0.8rem;
-        padding: 7px 13px;
-        border-radius: 999px;
-        cursor: pointer;
-        transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
-      }
-      .chip-toggle:hover {
-        color: var(--text);
-      }
-      .chip-toggle.is-active {
-        color: #04131f;
-        background: linear-gradient(120deg, var(--cyan), #7fd4ff);
-        border-color: transparent;
-        font-weight: 600;
-      }
-      :host-context([data-resolved-theme='light']) .chip-toggle.is-active {
-        /* Dark ink on the darker light-theme cyan is only ~3.6:1; white is 5.2:1. */
-        color: #fff;
-        background: var(--cyan);
       }
       .variant-picker {
         display: inline-flex;

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 360" fill="none">
+  <defs>
+    <linearGradient id="disc" x1="0" x2="1" y1="1" y2="0">
+      <stop stop-color="#08151d"/><stop offset=".4" stop-color="#172e35"/><stop offset=".54" stop-color="#36535a"/><stop offset=".7" stop-color="#14232d"/><stop offset="1" stop-color="#060f18"/>
+    </linearGradient>
+    <path id="wave" d="M0 170 Q60 70 140 150 T280 124"/>
+    <g id="band">
+      <use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/><use href="#wave" y="21"/>
+    </g>
+    <clipPath id="clip"><rect width="280" height="280" rx="5"/></clipPath>
+  </defs>
+  <g transform="translate(272 180)">
+    <circle r="145" fill="url(#disc)"/>
+    <g stroke="#96bcb6" opacity=".36">
+      <circle r="137"/><circle r="133"/><circle r="129"/><circle r="115"/><circle r="110"/><circle r="106"/>
+      <circle r="92"/><circle r="88"/><circle r="84"/><circle r="70"/><circle r="66"/>
+    </g>
+    <circle r="51" fill="#f6ad79"/><circle r="43" stroke="#14232d"/><circle r="6" fill="#14232d"/>
+  </g>
+  <g transform="translate(16 35) rotate(-6 140 140)" clip-path="url(#clip)">
+    <rect width="280" height="280" fill="#00665f"/>
+    <circle cx="144" cy="108" r="72" fill="#fcbe88"/>
+    <use href="#wave" fill="#00665f"/>
+    <path d="M0 170 Q60 70 140 150 T280 124 V280 H0Z" fill="#092c35"/>
+    <g stroke="#83efd2" stroke-width="2">
+      <use href="#band"/><use href="#band" y="28"/><use href="#band" y="56"/><use href="#band" y="84"/><use href="#band" y="112"/><use href="#band" y="140"/>
+    </g>
+    <path d="M32 22v24M20 34h24M233 69v16M225 77h16" stroke="#fff7ce" stroke-width="3"/>
+  </g>
+</svg>

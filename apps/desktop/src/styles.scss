@@ -1,6 +1,6 @@
 /* ---------------------------------------------------------------------------
    Statocyst design system
-   Neon-glass jellyfish: deep navy water, cyan sonar, violet bloom, pearl light.
+   Ink, sea glass and warm paper. Solid surfaces keep the catalog legible.
    Tokens are split into palette, semantic and layout layers so light mode and
    density changes are a single attribute on <html>.
 --------------------------------------------------------------------------- */
@@ -33,9 +33,9 @@
   --abyss-800: #081326;
   --abyss-700: #0b1a33;
   --abyss-600: #102444;
-  --cyan: #38e1ff;
-  --cyan-soft: #7fe9ff;
-  --cyan-deep: #1b9fd0;
+  --cyan: #73e6c4;
+  --cyan-soft: #96f0d8;
+  --cyan-deep: #30b99c;
   --violet: #a78bfa;
   --violet-deep: #7466f5;
   --pearl: #f2fbff;
@@ -44,41 +44,40 @@
   --warning: #f7c948;
 
   /* semantic — dark (default) */
-  --bg: var(--abyss-900);
-  --bg-elevated: rgba(8, 16, 33, 0.86);
-  --panel: rgba(9, 18, 36, 0.62);
-  --panel-strong: rgba(10, 21, 41, 0.92);
-  --line: rgba(148, 197, 255, 0.14);
-  --line-strong: rgba(148, 197, 255, 0.26);
-  --text: #e9f4ff;
-  --muted: #a9c0d8;
-  --quiet-text: #d3e3f4;
-  --muted-dim: #8ba4c0;
+  --bg: #0b1419;
+  --bg-elevated: #111e24;
+  --panel: #15252c;
+  --panel-strong: #1b2c33;
+  --line: #273b42;
+  --line-strong: #41565c;
+  --text: #f1f6f3;
+  --muted: #a6bcbf;
+  --quiet-text: #d5e5e5;
+  --muted-dim: #92a9ad;
   --focus: rgba(56, 225, 255, 0.55);
   --shadow: 0 24px 70px rgba(0, 5, 18, 0.55);
-  --on-accent: #03121f;
+  --on-accent: #06251e;
   --menu-solid: #0b1529;
   --menu-hover: rgba(148, 197, 255, 0.12);
   --empty-title: var(--text);
   --empty-text: var(--muted);
 
   /* themed surfaces (used by views and chrome so light mode stays coherent) */
-  --surface-1: rgba(6, 13, 28, 0.62);
-  --surface-2: rgba(9, 18, 36, 0.72);
-  --surface-3: rgba(7, 14, 30, 0.55);
-  --surface-row-hover: rgba(56, 225, 255, 0.055);
-  --chrome-top: rgba(11, 21, 40, 0.86);
-  --chrome-bottom: rgba(5, 10, 22, 0.94);
-  --chrome-shadow: 0 -18px 60px rgba(0, 6, 20, 0.5);
-  --sidebar-bg:
-    linear-gradient(180deg, rgba(8, 16, 33, 0.92), rgba(4, 9, 20, 0.96)),
-    radial-gradient(circle at 20% 0%, rgba(56, 225, 255, 0.09), transparent 55%);
+  --surface-1: #102025;
+  --surface-2: #16282e;
+  --surface-3: #112126;
+  --surface-row-hover: #1b3439;
+  --selected: #193d3c;
+  --chrome-top: #101e24;
+  --chrome-bottom: var(--chrome-top);
+  --chrome-shadow: 0 -4px 20px rgba(4, 24, 26, 0.05);
+  --sidebar-bg: #0e1b21;
 
   /* type + geometry */
   --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
   --font-display: 'Space Grotesk', var(--font-sans);
   --mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, 'Cascadia Mono', monospace;
-  --radius: 18px;
+  --radius: 14px;
   --radius-sm: 10px;
   --row-gap: 12px;
   --pad: 26px;
@@ -95,13 +94,6 @@
   --motion-foam-reveal: 500ms;
 
   /* bathypelagic ambient */
-  --caustic-1: rgba(56, 225, 255, 0.16);
-  --caustic-2: rgba(167, 139, 250, 0.14);
-  --caustic-3: rgba(255, 255, 255, 0.045);
-  --vignette: rgba(0, 4, 14, 0.58);
-  --mote: rgba(160, 242, 255, 0.68);
-  --mote-border: rgba(255, 255, 255, 0.25);
-  --mote-glow: rgba(56, 225, 255, 0.55);
   --foam: rgba(232, 252, 255, 0.96);
   --foam-2: rgba(56, 225, 255, 0.55);
   --foam-border: rgba(255, 255, 255, 0.35);
@@ -119,19 +111,19 @@
 
 :root[data-theme='light'],
 :root[data-resolved-theme='light'] {
-  --bg: #eef4fb;
-  --bg-elevated: rgba(255, 255, 255, 0.86);
-  --panel: rgba(255, 255, 255, 0.78);
-  --panel-strong: rgba(255, 255, 255, 0.95);
-  --line: rgba(16, 54, 92, 0.14);
-  --line-strong: rgba(16, 54, 92, 0.24);
-  --text: #0a1a2c;
-  --muted: #44607d;
-  --quiet-text: #243f5a;
-  --muted-dim: #55718c;
-  --cyan: #087699;
-  --cyan-soft: #1c9fbe;
-  --cyan-deep: #065f7d;
+  --bg: #f6f6f1;
+  --bg-elevated: #fffffc;
+  --panel: #fffffc;
+  --panel-strong: #fffffc;
+  --line: #d9e0dd;
+  --line-strong: #b9c9c4;
+  --text: #102528;
+  --muted: #496364;
+  --quiet-text: #284748;
+  --muted-dim: #566c6c;
+  --cyan: #006b60;
+  --cyan-soft: #08796c;
+  --cyan-deep: #00564c;
   --violet: #6f5bd4;
   --violet-deep: #5646b8;
   --pearl: #ffffff;
@@ -144,27 +136,19 @@
   --menu-hover: rgba(10, 143, 184, 0.1);
   --empty-title: #0a1a2c;
   --empty-text: #38526c;
-  --surface-1: rgba(255, 255, 255, 0.72);
-  --surface-2: rgba(255, 255, 255, 0.86);
-  --surface-3: rgba(255, 255, 255, 0.56);
-  --surface-row-hover: rgba(10, 143, 184, 0.07);
-  --caustic-1: rgba(255, 255, 255, 0.5);
-  --caustic-2: rgba(10, 143, 184, 0.12);
-  --caustic-3: rgba(120, 220, 255, 0.16);
-  --vignette: rgba(18, 80, 100, 0.16);
-  --mote: rgba(3, 108, 140, 0.62);
-  --mote-border: rgba(2, 80, 105, 0.3);
-  --mote-glow: rgba(3, 108, 140, 0.38);
+  --surface-1: #fffffc;
+  --surface-2: #fffffc;
+  --surface-3: #fffffc;
+  --surface-row-hover: #e5f2ec;
+  --selected: #d7eee6;
   --foam: rgba(255, 255, 255, 0.97);
   --foam-2: rgba(8, 120, 155, 0.45);
   --foam-border: rgba(2, 80, 105, 0.16);
   --foam-glow: rgba(2, 100, 130, 0.2);
-  --chrome-top: rgba(255, 255, 255, 0.99);
-  --chrome-bottom: rgba(240, 245, 251, 1);
-  --chrome-shadow: 0 -18px 50px rgba(20, 50, 84, 0.12);
-  --sidebar-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(238, 244, 251, 1)),
-    radial-gradient(circle at 20% 0%, rgba(10, 143, 184, 0.1), transparent 55%);
+  --chrome-top: #fffffc;
+  --chrome-bottom: var(--chrome-top);
+  --chrome-shadow: 0 -4px 20px rgba(4, 24, 26, 0.05);
+  --sidebar-bg: #edf0eb;
   color-scheme: light;
 }
 
@@ -199,22 +183,10 @@ body {
   font-size: 15px;
   line-height: 1.5;
   color: var(--text);
-  background:
-    radial-gradient(1100px 620px at 12% -10%, rgba(56, 225, 255, 0.16), transparent 62%),
-    radial-gradient(900px 700px at 96% 8%, rgba(167, 139, 250, 0.14), transparent 64%),
-    radial-gradient(700px 500px at 50% 118%, rgba(56, 225, 255, 0.08), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
-}
-
-:root[data-resolved-theme='light'] body {
-  background:
-    radial-gradient(1000px 600px at 10% -12%, rgba(10, 143, 184, 0.16), transparent 62%),
-    radial-gradient(900px 640px at 94% 4%, rgba(111, 91, 212, 0.14), transparent 64%),
-    var(--bg);
 }
 
 h1,
@@ -298,9 +270,9 @@ button {
   align-items: center;
   gap: 8px;
   padding: 9px 15px;
-  border-radius: 11px;
+  border-radius: 9px;
   border: 1px solid var(--line-strong);
-  background: rgba(148, 197, 255, 0.06);
+  background: var(--surface-1);
   color: var(--text);
   font-size: 0.82rem;
   font-weight: 500;
@@ -332,22 +304,40 @@ button {
   font-size: 1rem;
 }
 
+.chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+.chip-toggle:hover {
+  color: var(--text);
+}
+.chip-toggle.is-active {
+  color: var(--on-accent);
+  background: var(--cyan);
+  border-color: transparent;
+  font-weight: 600;
+}
+
 .btn--primary {
   border-color: transparent;
-  background:
-    radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.34), transparent 52%),
-    linear-gradient(140deg, var(--cyan), var(--cyan-deep) 58%, var(--violet-deep));
+  background: var(--cyan);
   color: var(--on-accent);
-  font-weight: 600;
-  box-shadow: 0 6px 22px rgba(56, 225, 255, 0.26);
+  font-weight: 650;
 }
 
 .btn--primary:hover:not(:disabled) {
-  background:
-    radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.46), transparent 52%),
-    linear-gradient(140deg, var(--cyan-soft), var(--cyan-deep) 58%, var(--violet-deep));
-  box-shadow: 0 10px 34px rgba(56, 225, 255, 0.44);
-  transform: translateY(-1px) scale(1.015);
+  background: var(--cyan-deep);
+  color: var(--on-accent);
 }
 
 .btn--primary:disabled {
@@ -628,29 +618,6 @@ button {
   padding-right: max(12px, env(safe-area-inset-right, 0px));
 }
 
-/* Light water: the bubbles are decoration; keep them faint so they never compete with labels. */
-:root[data-resolved-theme='light'] sc-underwater-backdrop .motes {
-  opacity: 0.4;
-}
-
-/* Light water gets larger, teal-edged bubbles so they read against the pale background. */
-:root[data-resolved-theme='light'] .mote {
-  width: calc(var(--s, 4px) * 1.8);
-  height: calc(var(--s, 4px) * 1.8);
-}
-
-/* Static radial bloom instead of a live blur filter on the pearl highlight. */
-:root[data-native] .stage__pearl {
-  filter: none;
-  background: radial-gradient(circle at 50% 70%, rgba(255, 255, 255, 0.18), transparent 62%);
-}
-
-/* The play-button breathing is decorative; keep a static glow so playback does
-   not repaint a large shadow every frame. */
-:root[data-native] .player__play.is-live {
-  animation: none;
-}
-
 :root[data-native] .track-row,
 :root[data-native] .album-card,
 :root[data-native] .artist-card {
@@ -748,11 +715,9 @@ button {
 
 @media (forced-colors: active) {
   /* Decorative water, bubbles and foam would sit behind text in system colors. */
-  sc-underwater-backdrop,
   sc-transition-foam,
   .bubble,
-  .heart-bubble,
-  .mote {
+  .heart-bubble {
     display: none !important;
   }
 
@@ -869,13 +834,4 @@ button {
 /* Toasts can be swiped sideways to dismiss; vertical drags still scroll. */
 .toast {
   touch-action: pan-y;
-}
-
-/* Settings: smaller, fainter bubbles so they do not compete with form text. */
-:root[data-view='settings'] sc-underwater-backdrop .motes {
-  opacity: 0.35;
-}
-:root[data-view='settings'] sc-underwater-backdrop .mote {
-  width: calc(var(--s, 4px) * 0.6);
-  height: calc(var(--s, 4px) * 0.6);
 }

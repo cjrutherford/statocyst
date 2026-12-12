@@ -29,7 +29,6 @@ export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
       } @else {
         <div class="art__fallback" aria-hidden="true">
           <img src="branding/statocyst-symbol.png" alt="" />
-          <span class="art__glow"></span>
         </div>
       }
       @if (track()?.missing) {
@@ -48,11 +47,8 @@ export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
         width: 100%;
         overflow: hidden;
         border-radius: calc(var(--radius) * 0.8);
-        background:
-          radial-gradient(circle at 30% 18%, rgba(56, 225, 255, 0.24), transparent 58%),
-          radial-gradient(circle at 74% 82%, rgba(167, 139, 250, 0.26), transparent 62%),
-          linear-gradient(155deg, #0a1830, #060d1d 62%);
-        border: 1px solid rgba(148, 197, 255, 0.16);
+        background: #10242c;
+        border: 1px solid var(--line);
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
       }
       .art--sm {
@@ -69,7 +65,7 @@ export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
       }
       .art--hero {
         width: 100%;
-        border-radius: 26px;
+        border-radius: 16px;
       }
       .art__image {
         width: 100%;
@@ -88,13 +84,6 @@ export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
         height: 62%;
         object-fit: contain;
         opacity: 0.82;
-        filter: drop-shadow(0 0 18px rgba(56, 225, 255, 0.32));
-      }
-      .art__glow {
-        position: absolute;
-        inset: 12%;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(56, 225, 255, 0.16), transparent 68%);
       }
       .art__missing {
         position: absolute;

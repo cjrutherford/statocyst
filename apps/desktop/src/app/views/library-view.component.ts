@@ -30,7 +30,7 @@ import { isCurrentNavigation } from '../core/back-navigation';
 import { RadioStore } from '../core/radio.store';
 import { ToastStore } from '../core/toast.store';
 import { isNativePlatform, isWebPlatform } from '../core/bridge';
-import { rankAndSortSearchEntities, rankSearchEntity } from '../core/library-search';
+import { rankAndSortSearchEntities } from '../core/library-search';
 import {
   formatDuration,
   formatLabel,
@@ -51,18 +51,14 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
     <section class="view" aria-labelledby="library-heading">
       <header class="view__head">
         <div>
-          <p class="eyebrow">Local collection</p>
           <h1 id="library-heading">Library</h1>
-          <p class="lede">
-            Your imported audio and Jellyfin catalog live on this device. Nothing is uploaded.
-          </p>
         </div>
         @if (!library.isEmpty()) {
           <div class="actions">
             @if (!isWeb) {
               <button
                 type="button"
-                class="btn btn--primary"
+                class="btn"
                 [disabled]="library.importing()"
                 (click)="library.pickFiles()"
               >
@@ -92,7 +88,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
             }
             <button
               type="button"
-              class="btn"
+              class="btn btn--primary"
               [disabled]="filtered().length === 0"
               (click)="shuffleAll()"
             >
@@ -179,35 +175,32 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         </div>
       } @else if (library.isEmpty()) {
         <div class="empty">
-          <img src="branding/statocyst-icon.png" alt="" class="empty__mark" />
-          <h2>Your library is silent</h2>
-          <p>
-            Stream from a Jellyfin server to start listening, or import audio from this device.
-          </p>
+          <img src="branding/record.svg" alt="" class="empty__mark" />
+          <div class="empty__intro">
+            <p class="eyebrow">Get started</p>
+            <h2>Your library is silent</h2>
+            <p>{{ isWeb ? 'Connect your Jellyfin server to stream music in this browser.' : 'Stream from Jellyfin or add music from this device. Your files stay on this device.' }}</p>
+          </div>
           <div class="empty__setup">
-            <p class="empty__setup-hint">Have a Jellyfin server?</p>
             <button type="button" class="btn btn--primary" (click)="showJellyfinSetup.set(true)">
               <sc-icon name="external" /> Connect to Jellyfin
             </button>
-            <p class="empty__setup-hint empty__setup-hint--fine">
-              Sign in with a password or Quick Connect. Use an https:// server address.
-            </p>
           </div>
-          <div class="empty__actions">
-            @if (!isWeb) {
+          @if (!isWeb) {
+            <div class="empty__actions">
               <button type="button" class="btn" (click)="library.pickFiles()">
                 <sc-icon name="file-plus" /> Choose files
               </button>
               <button type="button" class="btn" (click)="library.pickFolder()">
                 <sc-icon name="folder" /> Choose a folder
               </button>
-            }
-            @if (!isNative() && !isWeb) {
-              <button type="button" class="btn" (click)="library.importDemo()">
-                <sc-icon name="sparkles" /> Load demo library
-              </button>
-            }
-          </div>
+              @if (!isNative()) {
+                <button type="button" class="btn" (click)="library.importDemo()">
+                  <sc-icon name="sparkles" /> Load demo library
+                </button>
+              }
+            </div>
+          }
           @if (showJellyfinSetup()) {
             <div class="empty__jellyfin">
               <sc-jellyfin-panel />
@@ -236,8 +229,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
             }
             @if (mode() === 'tracks' && !detail()) {
               <label class="sort sort--inline">
-                <span class="sr-only">Sort tracks by</span>
-                <select [value]="sort()" (change)="onSortChange($event)">
+                <span class="sort__label">Sort tracks by</span>
+                <select aria-label="Sort tracks by" [value]="sort()" (change)="onSortChange($event)">
                   <option value="artist">Artist</option>
                   <option value="title">Title</option>
                   <option value="album">Album</option>
@@ -289,63 +282,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           </div>
           </div>
 
-          @if (mode() !== 'tracks' && search().trim() && !detail()) {
-            <div class="search-results" aria-label="Library search results">
-              @if (mode() === 'albums') {
-                @if (searchAlbums().length) {
-                  <div class="album-grid">
-                    @for (album of searchAlbums(); track album.identity; let index = $index) {
-                      <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist)">
-                        <span class="album-card__art"><sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" /></span>
-                        <span class="album-card__name">{{ album.album }}</span>
-                        <span class="album-card__artist">{{ album.artist }}</span>
-                        <span class="album-card__count">{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
-                      </button>
-                    }
-                  </div>
-                } @else {
-                  <p class="empty__text">No albums match. Try another search.</p>
-                }
-              } @else {
-                @if (searchArtists().length) {
-                  <div class="artist-grid">
-                    @for (artist of searchArtists(); track artist.identity; let index = $index) {
-                      <button type="button" class="artist-card" [style.--i]="index" (click)="openArtist(artist.identity)">
-                        <span class="artist-card__avatar">
-                          @if (artist.artwork) {
-                            <sc-artwork [src]="artist.artwork" [altText]="artist.identity" size="hero" />
-                          } @else {
-                            <span class="artist-card__initial">{{ artist.identity.charAt(0).toUpperCase() }}</span>
-                          }
-                        </span>
-                        <span class="artist-card__name">{{ artist.identity }}</span>
-                        <span class="artist-card__count">{{ artist.albums }} album{{ artist.albums === 1 ? '' : 's' }} · {{ artist.tracks }} tracks</span>
-                      </button>
-                    }
-                  </div>
-                } @else {
-                  <p class="empty__text">No artists match. Try another search.</p>
-                }
-              }
-            </div>
-          } @else if (mode() === 'tracks' && !detail()) {
-          <div class="toolbar">
+          @if (mode() === 'tracks' && !detail()) {
             @if (selectMode()) {
               <span class="select-hint">Tap tracks to select · long-press to start</span>
-            }
-            <label class="sort sort--row">
-              <span>Sort</span>
-              <select [value]="sort()" (change)="onSortChange($event)">
-                <option value="artist">Artist</option>
-                <option value="title">Title</option>
-                <option value="album">Album</option>
-                <option value="duration">Duration</option>
-              </select>
-            </label>
-            <span class="result-count">{{ filtered().length }} of {{ library.tracks().length }}</span>
-          </div>
-
-            @if (selectMode()) {
               <div class="selection-bar" role="toolbar" aria-label="Selection actions">
                 <label class="select-all">
                   <input
@@ -617,6 +556,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
             @let aw = albumWindow();
             <div
               class="album-grid"
+              [class.search-results]="!!search().trim()"
+              [attr.aria-label]="search().trim() ? 'Library search results' : null"
+              role="group"
               #browseGrid
               [class.grid--virtual]="aw.virtual"
               [style.padding-top.px]="aw.top"
@@ -624,7 +566,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               (focusin)="onGridFocusIn($event)"
               (focusout)="onGridFocusOut()"
             >
-              @for (album of aw.items; track album.album + album.artist; let index = $index) {
+              @for (album of aw.items; track album.album + '::' + album.artist; let index = $index) {
                   <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist)">
                   <span class="album-card__art">
                     <sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" />
@@ -633,12 +575,17 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                   <span class="album-card__artist">{{ album.artist }}</span>
                   <span class="album-card__count">{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
                 </button>
+              } @empty {
+                <p class="empty__text">No albums match. Try another search.</p>
               }
             </div>
           } @else {
             @let rw = artistWindow();
             <div
               class="artist-grid"
+              [class.search-results]="!!search().trim()"
+              [attr.aria-label]="search().trim() ? 'Library search results' : null"
+              role="group"
               #browseGrid
               [class.grid--virtual]="rw.virtual"
               [style.padding-top.px]="rw.top"
@@ -658,6 +605,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                   <span class="artist-card__name">{{ artist.artist }}</span>
                   <span class="artist-card__count">{{ artist.albums }} album{{ artist.albums === 1 ? '' : 's' }} · {{ artist.tracks }} tracks</span>
                 </button>
+              } @empty {
+                <p class="empty__text">No artists match. Try another search.</p>
               }
             </div>
           }
@@ -720,7 +669,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         padding: clamp(20px, 3vw, 38px);
         max-width: var(--content-max, 1480px);
         margin: 0 auto;
-        animation: rise 380ms ease both;
+        animation: rise 180ms ease both;
       }
       .view__head {
         display: flex;
@@ -735,16 +684,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         margin: 4px 0 6px;
       }
       @media (max-width: 720px) {
-        .eyebrow,
-        .lede {
+        .eyebrow {
           display: none;
         }
-      }
-      .lede {
-        color: var(--muted);
-        max-width: 58ch;
-        margin: 0;
-        font-size: 0.92rem;
       }
       .actions {
         display: flex;
@@ -861,59 +803,51 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       }
       .empty {
         display: grid;
-        justify-items: center;
-        text-align: center;
-        gap: 12px;
-        padding: clamp(30px, 6vw, 70px) 20px;
-        border-radius: 28px;
-        border: 1px dashed rgba(148, 197, 255, 0.18);
-        background:
-          radial-gradient(circle at 50% 0%, rgba(56, 225, 255, 0.07), transparent 62%),
-          var(--surface-3);
+        grid-template-columns: minmax(0, 1fr) minmax(200px, 39%);
+        align-content: center;
+        gap: 20px 4%;
+        padding: clamp(24px, 4vw, 68px);
+        border-radius: 20px;
+        background: var(--panel);
+        border: 1px solid var(--line);
       }
       .empty__mark {
-        width: 96px;
-        height: 96px;
-        object-fit: cover;
-        border-radius: 22px;
-        filter: drop-shadow(0 0 22px rgba(56, 225, 255, 0.3));
+        grid-area: 1 / 2 / 4 / 3;
+        align-self: center;
+        width: 100%;
+        aspect-ratio: 11 / 9;
       }
       .empty h2 {
-        margin: 0;
-        font-size: 1.5rem;
+        margin: 12px 0;
+        font-size: clamp(2rem, 3.5vw, 3.65rem);
+        letter-spacing: -0.05em;
+        line-height: 1.04;
       }
-      .empty p {
+      .empty__intro p:last-child {
+        max-width: 42ch;
         margin: 0;
         color: var(--muted);
-        max-width: 52ch;
       }
       .empty__actions {
         display: flex;
-        gap: 10px;
+        gap: 8px;
         flex-wrap: wrap;
-        justify-content: center;
-        margin-top: 6px;
       }
-      .empty__setup {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
-        justify-content: center;
-        margin-top: 10px;
-      }
-      .empty__setup-hint {
-        color: var(--muted);
-        font-size: 0.82rem;
-        margin: 0;
-      }
-      .empty__setup-hint--fine {
-        flex-basis: 100%;
-        margin-top: 8px;
-        font-size: 0.78rem;
-        opacity: 0.8;
+      @media (max-width: 760px) {
+        .empty {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 16px;
+          padding: 20px;
+        }
+        .empty__mark {
+          grid-area: auto;
+          justify-self: center;
+          width: min(72%, 22vh);
+        }
+        .empty .btn { width: 100%; justify-content: center; }
       }
       .empty__jellyfin {
+        grid-column: 1 / -1;
         display: grid;
         gap: 12px;
         width: 100%;
@@ -1003,13 +937,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       .mode-tabs {
         display: flex;
         gap: 4px;
-        padding: 4px;
-        border-radius: 14px;
-        background: var(--surface-1);
-        border: 1px solid var(--line);
-        width: fit-content;
         max-width: 100%;
         overflow-x: auto;
+        overflow-y: hidden;
+        border-bottom: 1px solid var(--line);
       }
       .mode-tabs button {
         display: inline-flex;
@@ -1034,19 +965,14 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         border-radius: 999px;
       }
       .mode-tabs button.is-active {
-        color: var(--on-accent);
-        /* Solid fallback keeps the text legible for audits that cannot
-           resolve a gradient; the gradient is the visible surface. */
-        background-color: var(--cyan);
-        background-image: linear-gradient(120deg, var(--cyan), var(--cyan-soft));
-        font-weight: 600;
-        box-shadow: 0 4px 16px rgba(56, 225, 255, 0.32);
+        color: var(--cyan);
+        border-radius: 0;
+        font-weight: 650;
+        box-shadow: inset 0 -3px var(--cyan);
       }
       .mode-tabs button.is-active span {
-        /* A light pill reads clearly on both the bright dark-theme accent and
-           the deeper light-theme accent. */
-        color: #04202e;
-        background: rgba(255, 255, 255, 0.92);
+        color: var(--on-accent);
+        background: var(--cyan);
       }
       .detail {
         display: grid;
@@ -1205,48 +1131,6 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       .grid--virtual .artist-card {
         animation: none;
       }
-      .search-results {
-        display: grid;
-        gap: 24px;
-      }
-      .search-group {
-        display: grid;
-        justify-items: start;
-        gap: 12px;
-      }
-      .search-group > .eyebrow {
-        margin: 0;
-      }
-      .search-song-list {
-        display: grid;
-        width: 100%;
-        gap: 6px;
-      }
-      .search-song {
-        display: grid;
-        grid-template-columns: 44px minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 12px;
-        width: 100%;
-        padding: 8px;
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        background: var(--surface-1);
-        color: var(--text);
-        text-align: left;
-        cursor: pointer;
-      }
-      .search-song > span {
-        display: grid;
-        gap: 3px;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .search-song small {
-        color: var(--muted);
-      }
       .album-card {
         display: grid;
         gap: 6px;
@@ -1264,7 +1148,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         display: block;
         border-radius: 14px;
         overflow: hidden;
-        box-shadow: 0 12px 30px rgba(0, 6, 20, 0.35);
+        box-shadow: 0 4px 12px rgba(0, 6, 20, 0.12);
         transition: box-shadow 300ms ease;
       }
       .album-card__art sc-artwork {
@@ -1272,7 +1156,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         transition: transform 560ms cubic-bezier(0.2, 0.7, 0.2, 1);
       }
       .album-card:hover .album-card__art {
-        box-shadow: 0 22px 48px rgba(0, 8, 26, 0.55);
+        box-shadow: 0 8px 18px rgba(0, 8, 26, 0.2);
       }
       .album-card:hover .album-card__art sc-artwork {
         transform: scale(1.055);
@@ -1385,9 +1269,6 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         font: inherit;
         font-size: 0.86rem;
       }
-      .sort--inline {
-        display: none;
-      }
       .sort {
         display: flex;
         align-items: center;
@@ -1454,7 +1335,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         background: var(--surface-row-hover);
       }
       .track-row.is-current {
-        background: rgba(56, 225, 255, 0.12);
+        background: var(--selected);
+        box-shadow: inset 3px 0 var(--cyan);
       }
       .track-row.is-missing .track-cell__title {
         color: var(--muted);
@@ -1586,34 +1468,6 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         margin-left: 6px;
         color: var(--cyan);
         font-size: 0.72em;
-      }
-      .chip-toggle {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        border: 1px solid var(--line);
-        background: var(--surface-1);
-        color: var(--muted);
-        font: inherit;
-        font-size: 0.8rem;
-        padding: 7px 13px;
-        border-radius: 999px;
-        cursor: pointer;
-        transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
-      }
-      .chip-toggle:hover {
-        color: var(--text);
-      }
-      .chip-toggle.is-active {
-        color: #04131f;
-        background: linear-gradient(120deg, var(--cyan), #7fd4ff);
-        border-color: transparent;
-        font-weight: 600;
-      }
-      :host-context([data-resolved-theme='light']) .chip-toggle.is-active {
-        /* Dark ink on the darker light-theme cyan is only ~3.6:1; white is 5.2:1. */
-        color: #fff;
-        background: var(--cyan);
       }
       .no-results {
         display: grid;
@@ -1879,8 +1733,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           white-space: nowrap;
         }
       }
-      @media (max-width: 360px) {
-        /* Too narrow for a scrolling row with no cue: two wrapped rows, everything visible. */
+      @media (max-width: 560px) {
+        /* Wrap actions before a label would be clipped. */
         .actions {
           flex-wrap: wrap;
           overflow-x: visible;
@@ -1888,10 +1742,13 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           padding: 0;
         }
         .actions .btn {
-          flex: 1 1 auto;
+          flex: 1 1 calc(50% - 4px);
+          padding-inline: 6px;
           min-height: 44px;
           justify-content: center;
         }
+      }
+      @media (max-width: 360px) {
         /* Search sits above the filters instead of sharing one cramped row. */
         .browser__bar .toolbar {
           flex-wrap: wrap;
@@ -1909,6 +1766,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         .import-progress__track {
           display: none;
         }
+      }
+      @media (max-width: 760px) {
         /* Search and the Tracks/Albums/Artists switch stay reachable while the list scrolls. */
         .browser__bar {
           position: sticky;
@@ -1936,10 +1795,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           display: flex;
           flex: none;
         }
-        .sort--row {
-          display: none;
-        }
+        .sort__label { display: none; }
         .sort--inline select {
+          min-height: 44px;
           max-width: 104px;
         }
         .search {
@@ -1959,20 +1817,29 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
           padding: 2px;
         }
         .mode-tabs button {
+          min-height: 44px;
           flex: 1;
           justify-content: center;
           gap: 4px;
           padding: 4px 6px;
           font-size: 0.8rem;
         }
-        .track-table thead {
-          position: absolute;
-          width: 1px;
-          height: 1px;
+        .track-table { table-layout: fixed; }
+        .album-grid, .artist-grid { grid-template-columns: repeat(auto-fill, minmax(min(132px, 45%), 1fr)); gap: 12px; }
+        .col-actions { width: 108px; }
+        .row-actions { gap: 4px; }
+        .track-cell { gap: 8px; }
+        /* Fixed layout reads column widths from the first row. Keep the
+           header in flow even when a virtual spacer precedes the tracks. */
+        .track-table th {
+          position: static;
+          height: 0;
+          padding: 0;
+          line-height: 0;
+          border: 0;
           overflow: hidden;
-          clip: rect(0 0 0 0);
+          color: transparent;
         }
-        .track-table th,
         .track-row td {
           padding-left: 8px;
           padding-right: 8px;
@@ -2179,8 +2046,8 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     };
   }
 
-  protected readonly albumWindow = computed(() => this.windowGrid(this.library.albums()));
-  protected readonly artistWindow = computed(() => this.windowGrid(this.artists()));
+  protected readonly albumWindow = computed(() => this.windowGrid(this.search().trim() ? this.searchAlbums() : this.library.albums()));
+  protected readonly artistWindow = computed(() => this.windowGrid(this.search().trim() ? this.searchArtists() : this.artists()));
 
   protected onGridFocusIn(event: FocusEvent): void {
     const grid = event.currentTarget as HTMLElement;
@@ -2290,25 +2157,25 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     return Math.min(100, Math.round((done / progress.total) * 100));
   });
 
+  private readonly availableTracks = computed(() => {
+    const tracks = this.library.tracks();
+    if (!this.offlineOnly()) return tracks;
+    const downloaded = this.downloads.isDownloaded();
+    return tracks.filter((track) => isOnDeviceTrack(track) || downloaded(track.id));
+  });
+
+  // Only rebuild the search fields when the catalog or offline filter changes.
+  private readonly trackIndex = computed(() => this.availableTracks().map((track) => ({
+    track,
+    identity: track.id,
+    primary: track.title,
+    secondary: [track.albumArtist ?? track.artist, track.album, track.artist],
+  })));
+
   protected readonly filtered = computed(() => {
     const term = this.search().trim();
-    const offlineOnly = this.offlineOnly();
-    const isDownloaded = this.downloads.isDownloaded();
-    const rows = this.library.tracks().filter((track) => {
-      // "Offline" means it plays with no network: a pinned download or a file
-      // imported onto this device.
-      if (offlineOnly && !isDownloaded(track.id) && track.sourceId !== 'local') return false;
-      return true;
-    });
-    if (term) {
-      return rankAndSortSearchEntities(term, rows.map((track) => ({
-        track,
-        identity: track.id,
-        primary: track.title,
-        secondary: [track.albumArtist ?? track.artist, track.album, track.artist],
-      }))).map(({ track }) => track);
-    }
-    const sorted = [...rows];
+    if (term) return rankAndSortSearchEntities(term, this.trackIndex()).map(({ track }) => track);
+    const sorted = [...this.availableTracks()];
     switch (this.sort()) {
       case 'title':
         sorted.sort((a, b) => a.title.localeCompare(b.title));
@@ -2398,32 +2265,35 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
       .sort((a, b) => a.artist.localeCompare(b.artist));
   });
 
-  protected readonly searchArtists = computed(() => {
-    const tracks = this.library.tracks().filter((track) => !this.offlineOnly() || this.downloads.isDownloaded()(track.id) || isOnDeviceTrack(track));
+  private readonly artistIndex = computed(() => {
     const grouped = new Map<string, Track[]>();
-    for (const track of tracks) {
+    for (const track of this.availableTracks()) {
       const identity = track.albumArtist ?? track.artist;
-      grouped.set(identity, [...(grouped.get(identity) ?? []), track]);
+      const group = grouped.get(identity);
+      if (group) group.push(track);
+      else grouped.set(identity, [track]);
     }
-    return rankAndSortSearchEntities(this.search(), [...grouped].map(([identity, rows]) => ({
+    return [...grouped].map(([identity, rows]) => ({
       identity,
+      artist: identity,
       primary: identity,
       secondary: rows.flatMap((track) => [track.artist, track.album, track.title]),
       albums: new Set(rows.map((track) => track.album)).size,
       tracks: rows.length,
       artwork: rows.find((track) => track.artistArtworkUrl)?.artistArtworkUrl ?? rows.find((track) => track.artworkUrl)?.artworkUrl ?? null,
-    })));
+    }));
   });
 
-  protected readonly searchAlbums = computed(() => {
+  private readonly albumIndex = computed(() => {
     const grouped = new Map<string, Track[]>();
-    for (const track of this.library.tracks()) {
-      if (this.offlineOnly() && !this.downloads.isDownloaded()(track.id) && track.sourceId !== 'local') continue;
+    for (const track of this.availableTracks()) {
       const artist = track.albumArtist ?? track.artist;
       const identity = `${artist}\u0000${track.album}`;
-      grouped.set(identity, [...(grouped.get(identity) ?? []), track]);
+      const group = grouped.get(identity);
+      if (group) group.push(track);
+      else grouped.set(identity, [track]);
     }
-    return rankAndSortSearchEntities(this.search(), [...grouped].map(([identity, rows]) => ({
+    return [...grouped].map(([identity, rows]) => ({
       identity,
       album: rows[0].album,
       artist: rows[0].albumArtist ?? rows[0].artist,
@@ -2431,8 +2301,11 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
       tracks: rows.length,
       primary: rows[0].album,
       secondary: [rows[0].albumArtist ?? rows[0].artist, ...rows.map((track) => track.title)],
-    })));
+    }));
   });
+
+  protected readonly searchArtists = computed(() => rankAndSortSearchEntities(this.search(), this.artistIndex()));
+  protected readonly searchAlbums = computed(() => rankAndSortSearchEntities(this.search(), this.albumIndex()));
 
   /** Tracks on the open page, in play order: an album by track number, an artist by album then track. */
   protected readonly detailTracks = computed(() => {
@@ -2711,10 +2584,8 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   }
 
   private downloadTracks(tracks: Track[]): void {
-    void this.downloads.downloadMany(
-      tracks.map((track) => track.id),
-      (id) => tracks.find((track) => track.id === id)?.title ?? '',
-    );
+    const titles = new Map(tracks.map((track) => [track.id, track.title]));
+    void this.downloads.downloadMany([...titles.keys()], (id) => titles.get(id) ?? '');
   }
 
   protected onRowPointerDown(track: Track, event: PointerEvent): void {
@@ -2825,8 +2696,9 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
 
   protected downloadSelected(): void {
     const ids = [...this.selected()];
-    const tracks = this.library.tracks().filter((t) => ids.includes(t.id));
-    void this.downloads.downloadMany(ids, (id) => tracks.find((t) => t.id === id)?.title ?? '');
+    const selected = this.selected();
+    const titles = new Map(this.library.tracks().filter((t) => selected.has(t.id)).map((t) => [t.id, t.title]));
+    void this.downloads.downloadMany(ids, (id) => titles.get(id) ?? '');
   }
 
   protected favoriteSelected(): void {

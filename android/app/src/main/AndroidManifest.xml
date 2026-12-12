@@ -64,6 +64,17 @@
 
         </activity>
 
+        <activity
+            android:name=".media.PlayFromSearchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Custom Android Automotive OS surface. MainActivity launches this only
              when the device reports FEATURE_AUTOMOTIVE, so phones keep one icon. -->
         <activity
@@ -83,7 +94,6 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
-                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
             </intent-filter>
         </service>
 

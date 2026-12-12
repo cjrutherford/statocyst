@@ -104,7 +104,6 @@ import { formatDuration } from '../core/format';
           <button
             type="button"
             class="player__play"
-            [class.is-live]="isPlaying()"
             [class.is-pulsing]="pulsing()"
             [attr.aria-label]="isPlaying() ? 'Pause' : 'Play'"
             title="Play or pause (Space)"
@@ -254,7 +253,6 @@ import { formatDuration } from '../core/format';
           var(--chrome-bottom)
         );
         border-top: 1px solid var(--line);
-        backdrop-filter: blur(22px);
         box-shadow: var(--chrome-shadow);
         touch-action: none;
         user-select: none;
@@ -393,27 +391,19 @@ import { formatDuration } from '../core/format';
         display: grid;
         place-items: center;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.55);
-        background:
-          radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.34), transparent 48%),
-          linear-gradient(160deg, #4ce7ff, #1f9fd8 55%, #7466f5);
-        color: #03121f;
+        border: 1px solid transparent;
+        background: var(--cyan);
+        color: var(--on-accent);
         font-size: 1.25rem;
         cursor: pointer;
-        box-shadow:
-          0 0 22px rgba(56, 225, 255, 0.3),
-          inset 0 1px 0 rgba(255, 255, 255, 0.4);
         transition: transform 120ms ease, box-shadow 160ms ease;
       }
       .player__play:hover {
         transform: translateY(-1px) scale(1.03);
-        box-shadow: 0 0 34px rgba(56, 225, 255, 0.52);
+        background: var(--cyan-soft);
       }
       .player__play:active {
         transform: scale(0.96);
-      }
-      .player__play.is-live {
-        animation: play-pulse 2.8s ease-in-out infinite;
       }
       .player__play::before,
       .player__play::after {
@@ -439,15 +429,6 @@ import { formatDuration } from '../core/format';
         100% {
           opacity: 0;
           transform: scale(2.2);
-        }
-      }
-      @keyframes play-pulse {
-        0%,
-        100% {
-          box-shadow: 0 0 22px rgba(56, 225, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-        }
-        50% {
-          box-shadow: 0 0 38px rgba(56, 225, 255, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.4);
         }
       }
       .player__seek {

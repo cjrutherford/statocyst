@@ -534,13 +534,8 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         position: relative;
         z-index: 2;
         display: block;
-        border-radius: 26px;
-        box-shadow:
-          0 40px 120px rgba(0, 8, 26, 0.75),
-          0 0 0 1px rgba(56, 225, 255, 0.12);
-      }
-      .is-live .stage__art sc-artwork {
-        animation: float 6.5s ease-in-out infinite;
+        border-radius: 18px;
+        box-shadow: 0 16px 40px rgba(0, 12, 18, 0.22);
       }
       .stage__pearl {
         position: absolute;
@@ -548,7 +543,6 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         height: 58%;
         border-radius: 50%;
         background: radial-gradient(circle at 50% 70%, rgba(255, 255, 255, 0.18), transparent 62%);
-        filter: blur(22px);
         z-index: 1;
         pointer-events: none;
       }
@@ -569,14 +563,10 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         opacity: 0;
       }
       .is-live .sonar span {
-        animation: sonar 5.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+        opacity: 0.45;
       }
-      .sonar span:nth-child(2) {
-        animation-delay: 1.7s;
-      }
-      .sonar span:nth-child(3) {
-        animation-delay: 3.4s;
-      }
+      .sonar span:nth-child(2) { width: 95%; }
+      .sonar span:nth-child(3) { width: 90%; }
       .stage__info {
         display: grid;
         gap: 12px;
@@ -814,16 +804,11 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         border-radius: 50%;
         display: grid;
         place-items: center;
-        border: 1px solid rgba(56, 225, 255, 0.6);
-        background:
-          radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.4), transparent 46%),
-          linear-gradient(160deg, #61ebff, #22a6dc 52%, #7c6bf7);
-        color: #03121f;
+        border: 1px solid transparent;
+        background: var(--cyan);
+        color: var(--on-accent);
         font-size: 1.9rem;
         cursor: pointer;
-        box-shadow:
-          0 0 42px var(--np-glow),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
         transition: transform 90ms ease, box-shadow 180ms ease;
       }
       /* Artwork accent: a solid fill (so the icon colour chosen for it holds
@@ -1043,28 +1028,6 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         margin: 0;
         color: var(--muted);
         max-width: 46ch;
-      }
-      @keyframes sonar {
-        0% {
-          transform: scale(0.72);
-          opacity: 0.55;
-        }
-        70% {
-          opacity: 0.08;
-        }
-        100% {
-          transform: scale(1.22);
-          opacity: 0;
-        }
-      }
-      @keyframes float {
-        0%,
-        100% {
-          transform: translateY(0);
-        }
-        50% {
-          transform: translateY(-9px);
-        }
       }
       @keyframes upnext-in {
         from {

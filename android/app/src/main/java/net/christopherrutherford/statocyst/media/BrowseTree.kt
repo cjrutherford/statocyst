@@ -259,8 +259,45 @@ object BrowseTree {
     fun searchResult(query: String, data: BrowseData, page: Int = 0, pageSize: Int = Int.MAX_VALUE): List<BrowseNode> =
         paged(trackNodes(search(query, data), data, BrowseIds.search(query)), page, pageSize)
 
-    private fun normalize(text: String): String =
-        text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+    private fun normalize(text: String): String = text.lowercase().replace(nonWord, " ").trim()
+
+    /** Assistant can supply the same request as free text, structured fields, or both. */
+    fun voiceTracks(
+        query: String, data: BrowseData, title: String = "", artist: String = "", album: String = "",
+    ): List<String> {
+        val spoken = normalize(query).removeSuffix(" on statocyst")
+        val request = spoken.removePrefix("play ").removePrefix("the song ")
+        val namedTitle = normalize(title)
+        val namedArtist = normalize(artist)
+        val namedAlbum = normalize(album)
+
+        fun song(name: String, performer: String): String? {
+            if (name.isEmpty()) return null
+            val matches = data.tracks.asSequence().filter {
+                normalize(it.title) == name && (performer.isEmpty() ||
+                    normalize(it.artist) == performer || normalize(it.albumArtist.orEmpty()) == performer)
+            }
+            if (namedAlbum.isNotEmpty()) matches.firstOrNull { normalize(it.album) == namedAlbum }?.let { return it.id }
+            return matches.firstOrNull()?.id
+        }
+
+        // Preserve literal titles such as "Stand By Me" before interpreting "by".
+        if (namedTitle.isNotEmpty()) {
+            song(namedTitle, namedArtist.ifEmpty { request.substringAfterLast(" by ", "") })?.let { return listOf(it) }
+        }
+        if (spoken != request) song(spoken, namedArtist)?.let { return listOf(it) }
+        song(request, namedArtist)?.let { return listOf(it) }
+        if (" by " in request) {
+            val name = request.substringBeforeLast(" by ")
+            val performer = request.substringAfterLast(" by ")
+            song(name, performer)?.let { return listOf(it) }
+            return search("$name $performer", data)
+        }
+        val terms = listOf(namedTitle.ifEmpty { request.ifEmpty { namedAlbum } }, namedArtist)
+            .filter { it.isNotEmpty() }.distinct().joinToString(" ")
+        return search(terms, data)
+    }
 
     /**
      * Voice/text search over the catalog. An exact artist or album name returns that whole
