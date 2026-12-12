@@ -893,6 +893,7 @@ export class AppComponent {
     // Server health is a network probe. It updates the badge when it answers,
     // but the app has to be usable offline, so it never blocks the shell.
     void this.jellyfin.init();
+    void this.playlistsStore.start().catch(() => this.playlistsStore.syncFailed.set(true));
     void this.serverSync.start().catch(() => undefined);
     this.ready.set(true);
     performance.mark('statocyst:shell-interactive');

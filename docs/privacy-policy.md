@@ -7,7 +7,7 @@ Contact: `<CONTACT EMAIL>`
 Statocyst is a local-first music and podcast player. In plain terms: it plays audio files stored
 on your device, and — if you choose — media from a Jellyfin server that you run or have access to.
 “Local-first” means the library list, queue, favorites, listening history and settings live on
-your device. The developer does not run a cloud library or hold an account for you.
+your device. Signing in to a Statocyst account is optional.
 
 Jellyfin is separate, free, open-source media-server software that you (or someone you trust)
 run on your own hardware. This policy covers the Statocyst app, not your server. If you run a
@@ -21,8 +21,7 @@ This policy explains what the app handles.
 - Your Jellyfin server address, username and access token. Your password is sent to your server
   once to sign in and is not stored by the app.
 
-We do not receive any of this. The developer runs no servers for the app and has no accounts,
-analytics, advertising or crash-reporting services in it.
+While signed out, playlists also stay on your device.
 
 ## What the app sends over the network
 1. **Your Jellyfin server.** When you connect a server, the app sends your sign-in details and
@@ -32,6 +31,11 @@ analytics, advertising or crash-reporting services in it.
    albums and artists in your library are sent to MusicBrainz and the Cover Art Archive, and image
    requests go to Wikidata and Wikimedia Commons, to find cover and artist pictures. Nothing else
    about you or your library is sent. These services have their own privacy policies.
+3. **Statocyst account.** Signing in from Settings automatically copies your existing playlists
+   to your account and syncs changes across signed-in devices. The account service stores playlist
+   names, IDs, creation times and ordered track identifiers derived from local IDs, Jellyfin IDs
+   and recording details. Playlist sync sends no audio, file paths or Jellyfin credentials.
+   It works without a relay subscription.
 
 ## Permissions
 - Notifications: media and download controls.
@@ -49,8 +53,9 @@ The app opts out of Android cloud backup and device transfer, so your server det
 are not copied elsewhere. After restoring a phone, sign in again.
 
 ## Your choices and deletion
-Sign out in the app, clear its storage in Android settings, or uninstall to delete everything the
-app holds. Because the developer holds no copy, there is nothing further to request or delete.
+To remove a synced playlist from your account, delete it while signed in and let the change
+sync. Signing out hides account playlists and stops sync. Clearing app storage or uninstalling
+removes the local cache and any unsynced edits. Your account copy remains available on sign-in.
 
 ## Children
 Statocyst is not directed at children under 13 and does not knowingly collect their data.

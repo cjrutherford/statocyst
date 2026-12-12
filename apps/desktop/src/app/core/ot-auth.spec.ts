@@ -202,3 +202,9 @@ describe('jellyfin assertion and vault key grants', () => {
     expect(h.client.snapshot().signedIn).toBe(false);
   });
 });
+
+it('sends playlists directly to the configured Settings account endpoint', async () => {
+  const { client, calls } = harness();
+  await client.playlistRequest({method:'GET'});
+  expect(calls[0].url).toBe('https://ot.test/api/oauth/playlists');
+});

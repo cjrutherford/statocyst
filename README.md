@@ -7,8 +7,11 @@ fluid-filled sac that tells the animal which way is up.
 
 Three words used throughout this repository:
 
-- **Local-first** — the library index, queue and playback state live on your device. There is no
-  developer-run cloud library and no account with us.
+- **Local-first** — the library index, queue and playback state live on your device. You can
+  use the player without an account. Sign in under **Settings → Account & Jellyfin → Statocyst account** on each
+  device to sync saved playlists, including existing local playlists. No relay or Jellyfin
+  connection is required. Each device plays matching tracks from its own library. Changes
+  sync on edit, on return to the app and once a minute while it is visible.
 - **Jellyfin** — free, open-source media-server software that you run on your own hardware.
   Statocyst talks to a stock server with a normal login; no plugin is required. Jellyfin is
   optional, and local files work without it.

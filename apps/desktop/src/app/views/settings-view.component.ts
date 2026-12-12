@@ -1155,7 +1155,7 @@ export class SettingsViewComponent {
   protected readonly tabs = computed<Array<{ id: SettingsTab; label: string; icon: IconName }>>(() => {
     const all: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
       { id: 'general', label: 'General', icon: 'settings' },
-      { id: 'jellyfin', label: 'Jellyfin', icon: 'wave' },
+      { id: 'jellyfin', label: 'Account & Jellyfin', icon: 'wave' },
       { id: 'storage', label: 'Storage', icon: 'download' },
       { id: 'car', label: 'Car', icon: 'volume' },
       { id: 'diagnostics', label: 'Diagnostics', icon: 'check' },

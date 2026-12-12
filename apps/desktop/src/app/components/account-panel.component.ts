@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { PlaylistsStore } from '../core/playlists.store';
 import { OtAuthService } from '../core/ot-auth.service';
 
 /** "Statocyst account": sign in, the signed-in email, sign out, and per-server auto-setup progress. */
@@ -12,7 +13,7 @@ import { OtAuthService } from '../core/ot-auth.service';
         <div>
           <h2 id="account-heading">Statocyst account</h2>
           <p class="card__hint">
-            Sign in to set up your relayed Jellyfin servers automatically. You still sign in to Jellyfin as usual.
+            Signing in syncs existing and new playlists across devices. No relay or Jellyfin server is required.
           </p>
         </div>
       </div>
@@ -20,6 +21,9 @@ import { OtAuthService } from '../core/ot-auth.service';
       @if (!account.ready()) {
         <p class="panel__hint" role="status">Checking your account…</p>
       } @else if (account.signedIn()) {
+        @if (playlists.syncFailed()) {
+          <p class="account__error" role="status">Playlist sync is paused. Your changes will retry automatically.</p>
+        }
         <p class="account__who">
           Signed in@if (account.email(); as email) { as <strong>{{ email }}</strong> }
         </p>
@@ -87,6 +91,7 @@ import { OtAuthService } from '../core/ot-auth.service';
 })
 export class AccountPanelComponent {
   protected readonly account = inject(OtAuthService);
+  protected readonly playlists = inject(PlaylistsStore);
 
   protected label(status: string): string {
     switch (status) {
