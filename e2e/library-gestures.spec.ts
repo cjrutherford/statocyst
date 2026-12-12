@@ -50,6 +50,16 @@ test('browse swipes work from track and album bodies without activating them', a
     expect(narrowWidths.view).toBeLessThanOrEqual(narrowWidths.viewport);
     await expectNoPageOverflow(page);
 
+    const firstSong = page.getByRole('button', { name: 'Play Pearl Drift by Neritic Choir' });
+    await expect(firstSong).toBeVisible();
+    await firstSong.click();
+    await expect(page.locator('.player__title')).toHaveText('Pearl Drift');
+    await page.getByRole('button', { name: 'More actions for Sonar Bloom' }).click();
+    await expect(page.getByRole('menu', { name: 'Track actions' })).toBeVisible();
+    await expect(page.locator('.player__title')).toHaveText('Pearl Drift');
+    await page.keyboard.press('Escape');
+    await page.locator('.player__play').click();
+
     await page.setViewportSize({ width: 1320, height: 850 });
     const row = page.locator('tr.track-row').first().locator('.track-cell__text');
     const rowBox = await row.boundingBox();

@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -14,6 +15,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 
 import net.christopherrutherford.statocyst.automotive.AutomotiveActivity;
 import net.christopherrutherford.statocyst.media.LocalMediaServer;
@@ -59,6 +61,22 @@ public class MainActivity extends BridgeActivity {
         }
         super.load();
         if (bridge == null || bridge.getWebView() == null) return;
+        // On a cold start WebView can deliver onPageStarted after the app has
+        // already subscribed to Media3 events. Capacitor resets all plugin
+        // listeners there, but the first document has no old listeners to clear.
+        bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+            private boolean firstNavigation = true;
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (firstNavigation) {
+                    firstNavigation = false;
+                    String appUrl = bridge.getAppUrl();
+                    if (appUrl.equals(url) || (appUrl + "/").equals(url)) return;
+                }
+                super.onPageStarted(view, url, favicon);
+            }
+        });
         WebView wv = bridge.getWebView();
         // Local media is served by the loopback HTTP server above. Chromium
         // treats 127.0.0.1 as potentially trustworthy, but allow it explicitly
