@@ -318,6 +318,26 @@ class BrowseTreeTest {
     }
 
     @Test
+    fun voiceMatchesSongSeparatelyFromArtistAndAlbum() {
+        val library = BrowseData(catalog + entity("cover", "Cochise", "Another Artist", "Covers"))
+        assertEquals(listOf("t4"), BrowseTree.voiceTracks("Play Cochise by Audioslave on Statocyst", library))
+        assertEquals(listOf("cover"), BrowseTree.voiceTracks("Cochise by Another Artist", library,
+            title = "Cochise", artist = "Another Artist", album = "Covers"))
+        assertEquals(listOf("t1"), BrowseTree.voiceTracks("", data, title = "Eat The Elephant"))
+        assertEquals(listOf("t1"), BrowseTree.voiceTracks("Eat The Elephant", data))
+        assertEquals(emptyList<String>(), BrowseTree.voiceTracks("Cochise by Nobody", library))
+        assertEquals(setOf("t1", "t2", "t3"), BrowseTree.voiceTracks("", data, artist = "A Perfect Circle").toSet())
+    }
+
+    @Test
+    fun voicePreservesLiteralSongNames() {
+        val library = BrowseData(catalog + entity("song", "Stand By Me", "Ben E. King", "Singles"))
+        assertEquals(listOf("song"), BrowseTree.voiceTracks("Stand By Me", library))
+        assertEquals(listOf("song"), BrowseTree.voiceTracks("Play Stand By Me", library))
+        assertEquals(listOf("song"), BrowseTree.voiceTracks("Stand By Me by Ben E King", library))
+    }
+
+    @Test
     fun searchByExactArtistReturnsThatArtistsTracks() {
         assertEquals(listOf("t4"), BrowseTree.search("audioslave", data))
         assertEquals(setOf("t1", "t2", "t3"), BrowseTree.search("A Perfect Circle", data).toSet())

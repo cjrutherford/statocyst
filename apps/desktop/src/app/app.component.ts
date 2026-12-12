@@ -13,7 +13,6 @@ import type { AppInfo } from '@statocyst/contracts';
 import { IconComponent, type IconName } from './components/icon.component';
 import { PlayerBarComponent } from './components/player-bar.component';
 import { TransitionFoamComponent } from './components/transition-foam.component';
-import { UnderwaterBackdropComponent } from './components/underwater-backdrop.component';
 import { AudioEngineService } from './core/audio-engine.service';
 import { DeepLinkService } from './core/deep-link.service';
 import { OtAuthService } from './core/ot-auth.service';
@@ -68,7 +67,6 @@ function jumpTo(scroller: HTMLElement, top: number): void {
     IconComponent,
     PlayerBarComponent,
     TransitionFoamComponent,
-    UnderwaterBackdropComponent,
     LibraryViewComponent,
     NowPlayingViewComponent,
     OfflineViewComponent,
@@ -92,7 +90,6 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         </p>
       </div>
     } @else {
-      <sc-underwater-backdrop />
 
       @if (!online() && !isWeb) {
         <button type="button" class="offline-chip" (click)="navigate('offline')" aria-live="polite">
@@ -107,7 +104,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
             <img src="branding/statocyst-symbol.png" alt="" class="brand__mark" />
             <div class="brand__text">
               <span class="brand__name">Statocyst</span>
-              <span class="brand__tag">Bathypelagic audio</span>
+              <span class="brand__tag">Music &amp; podcasts</span>
             </div>
           </div>
 
@@ -288,7 +285,6 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         padding: 22px 14px 18px;
         border-right: 1px solid var(--line);
         background: var(--sidebar-bg);
-        backdrop-filter: blur(18px);
         min-height: 0;
       }
       .brand {
@@ -301,7 +297,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         width: 40px;
         height: 40px;
         object-fit: contain;
-        filter: drop-shadow(0 0 14px rgba(56, 225, 255, 0.38));
+        border-radius: 10px;
       }
       .brand__text {
         display: grid;
@@ -309,9 +305,8 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         min-width: 0;
       }
       .brand__name {
-        font-size: 1.02rem;
-        font-weight: 600;
-        letter-spacing: 0.02em;
+        font: 700 1.28rem/1.1 var(--font-display);
+        letter-spacing: -0.035em;
       }
       .brand__tag {
         font-size: 0.62rem;
@@ -345,10 +340,13 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         background: rgba(148, 197, 255, 0.06);
       }
       .nav__item.is-active {
-        color: var(--text);
-        background: linear-gradient(100deg, rgba(56, 225, 255, 0.14), rgba(167, 139, 250, 0.08));
-        border-color: rgba(56, 225, 255, 0.22);
-        box-shadow: inset 0 0 18px rgba(56, 225, 255, 0.05);
+        font-weight: 650;
+        color: var(--cyan);
+        background: var(--selected);
+      }
+      .nav__item.is-active .nav__badge {
+        color: var(--on-accent);
+        background: var(--cyan);
       }
       .nav__item.is-active sc-icon {
         color: var(--cyan);
@@ -500,7 +498,6 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         border: 1px solid var(--line);
         background: var(--panel-strong);
         box-shadow: var(--shadow);
-        backdrop-filter: blur(18px);
         animation: toast-in 220ms ease both;
       }
       .toast--success {
@@ -613,6 +610,10 @@ function jumpTo(scroller: HTMLElement, top: number): void {
           right: 8px;
           bottom: calc(156px + 12px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
           max-width: none;
+        }
+        .toast {
+          padding: 5px 8px 5px 14px;
+          align-items: center;
         }
         /* Now Playing hides the mini player, so toasts sit just above the tab bar. */
         .toasts--no-player {

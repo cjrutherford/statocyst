@@ -1211,10 +1211,15 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val only = mediaItems.singleOrNull()
-            val voiceQuery = only?.takeIf { it.mediaId.isEmpty() || it.mediaId == MediaItem.DEFAULT_MEDIA_ID }
-                ?.requestMetadata?.let { voiceQueryOf(it) }
-            if (voiceQuery != null) {
-                return future("voice($voiceQuery)") { playFromVoice(voiceQuery) }
+            if (only != null && only.mediaId.isEmpty()) {
+                val meta = only.requestMetadata
+                val extras = meta.extras
+                val title = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_TITLE).orEmpty().trim()
+                val artist = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST).orEmpty().trim()
+                val album = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM).orEmpty().trim()
+                if (meta.searchQuery != null || title.isNotEmpty() || artist.isNotEmpty() || album.isNotEmpty()) {
+                    return future("voice") { playFromVoice(meta.searchQuery.orEmpty(), title, artist, album) }
+                }
             }
             val radioSeed = only?.mediaId?.let(BrowseIds::radioSeed)
             if (radioSeed != null) {
@@ -1263,36 +1268,20 @@ class PlaybackService : MediaLibraryService() {
         }
 
         /** "Play X" from Assistant / the car mic: queue the best matches (or something sensible for "play music"). */
-        private suspend fun playFromVoice(query: String): MediaSession.MediaItemsWithStartPosition {
+        private suspend fun playFromVoice(query: String, title: String, artist: String, album: String): MediaSession.MediaItemsWithStartPosition {
             val data = browseData()
-            val ids = if (query.isBlank()) {
+            val ids = if (query.isBlank() && title.isEmpty() && artist.isEmpty() && album.isEmpty()) {
                 val pool = (data.favorites + data.recents).distinct().filter { id -> data.tracks.any { it.id == id } }
                 (pool.ifEmpty { data.tracks.map { it.id } }).shuffled().take(100).also { player.shuffleModeEnabled = true }
             } else {
                 val seedQuery = RadioScorer.seedQueryOf(query)
-                val seed = seedQuery?.takeIf { it.isNotEmpty() }?.let { BrowseTree.search(it, data, 1).firstOrNull() }
+                val seed = seedQuery?.takeIf { it.isNotEmpty() }?.let { BrowseTree.voiceTracks(it, data).firstOrNull() }
                 if (seed != null) return playRadio(seed)
-                BrowseTree.search(query, data)
+                withContext(Dispatchers.Default) { BrowseTree.voiceTracks(query, data, title, artist, album) }
             }
             val items = ids.mapNotNull { resolveItem(QueueItems.placeholder(QueueItems.newEntryId(), it)) }
             android.util.Log.i(TAG, "voice \"$query\": ${items.size} tracks")
             return MediaSession.MediaItemsWithStartPosition(items, if (items.isEmpty()) C.INDEX_UNSET else 0, 0L)
-        }
-
-        /** Text of a voice/search request; empty string means "play something". Null = not a search. */
-        private fun voiceQueryOf(meta: MediaItem.RequestMetadata): String? {
-            val extras = meta.extras
-            val parts = listOfNotNull(
-                meta.searchQuery,
-                extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_TITLE),
-                extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST),
-                extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM),
-            ).map { it.trim() }.filter { it.isNotEmpty() }
-            return when {
-                parts.isNotEmpty() -> parts.joinToString(" ")
-                meta.searchQuery != null -> ""
-                else -> null
-            }
         }
 
         /**

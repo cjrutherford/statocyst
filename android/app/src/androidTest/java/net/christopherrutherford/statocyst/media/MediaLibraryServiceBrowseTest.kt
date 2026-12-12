@@ -322,7 +322,12 @@ class MediaLibraryServiceBrowseTest {
 
         // Assistant-style request: no media id, only a search query.
         val voice = MediaItem.Builder()
-            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("ZZ Fixture 012").build())
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder()
+                .setSearchQuery("Play ZZ Fixture 012 by ZZ Artist")
+                .setExtras(android.os.Bundle().apply {
+                    putString(android.provider.MediaStore.EXTRA_MEDIA_TITLE, "ZZ Fixture 012")
+                    putString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, "ZZ Artist")
+                }).build())
             .build()
         app { browser.setMediaItem(voice) }
         // The controller briefly shows its own placeholder; wait for the session's resolved item.
@@ -337,6 +342,29 @@ class MediaLibraryServiceBrowseTest {
             .build()
         app { browser.setMediaItem(artistVoice) }
         waitFor { app { browser.mediaItemCount } == 100 }
+    }
+
+    @Test
+    fun phonePlayFromSearchStartsTheRequestedSong() {
+        val wav = TestAudio.writeSilence(java.io.File(context.filesDir, "library/zz-voice.wav"), seconds = 30)
+        try {
+            val track = fixture("zz-fix-013", "ZZ Fixture 013", 12).copy(
+                path = wav.absolutePath, fileName = wav.name, ext = "wav", format = "wav", sizeBytes = wav.length(),
+            )
+            runBlocking { db.mediaItemDao().upsert(track) }
+            PlaybackService.onCatalogChanged()
+            val intent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage(context.packageName)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(android.app.SearchManager.QUERY, "Play ZZ Fixture 013 by ZZ Artist")
+            InstrumentationRegistry.getInstrumentation().startActivitySync(intent)
+            waitFor {
+                app { browser.isPlaying && browser.currentMediaItem?.mediaMetadata?.extras?.getString("trackId") == track.id }
+            }
+        } finally {
+            app { browser.pause(); browser.clearMediaItems() }
+            wav.delete()
+        }
     }
 
     @Test
