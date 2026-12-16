@@ -42,6 +42,7 @@ import net.christopherrutherford.statocyst.media.LocalMediaServer
 import net.christopherrutherford.statocyst.media.AdaptiveQuality
 import net.christopherrutherford.statocyst.media.PlaybackService
 import net.christopherrutherford.statocyst.media.QueueItems
+import net.christopherrutherford.statocyst.media.QueueContinuity
 import net.christopherrutherford.statocyst.media.StreamFailover
 import net.christopherrutherford.statocyst.media.VideoPresentation
 import android.content.ComponentName
@@ -755,12 +756,13 @@ class StatocystPlugin : Plugin() {
             val playingId = c.currentMediaItem?.mediaId
             if (keepCurrent && playingId != null && playingId == currentEntryId && currentIdx >= 0) {
                 val at = c.currentMediaItemIndex
-                if (at + 1 < c.mediaItemCount) c.removeMediaItems(at + 1, c.mediaItemCount)
-                if (at > 0) c.removeMediaItems(0, at)
-                val before = entries.subList(0, currentIdx)
-                val after = entries.subList(currentIdx + 1, entries.size)
-                if (after.isNotEmpty()) c.addMediaItems(1, after)
-                if (before.isNotEmpty()) c.addMediaItems(0, before)
+                // Resolving sources is asynchronous. Removing the tail first leaves
+                // the player with no Next action if the song ends during resolution.
+                val old = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+                val edits = QueueContinuity.edits(old, entries.map { it.mediaId }, at, currentIdx)
+                for (edit in edits) {
+                    c.replaceMediaItems(edit.from, edit.until, entries.subList(edit.sourceFrom, edit.sourceUntil))
+                }
             } else if (entries.isEmpty()) {
                 c.clearMediaItems()
             } else {
@@ -1700,7 +1702,7 @@ class StatocystPlugin : Plugin() {
     fun diagnostics(call: PluginCall) {
         val budget = call.getLong("budgetBytes") ?: DEFAULT_CACHE_BUDGET
         io(call) {
-            val snapshot = Diagnostics.snapshot(context, db, cache, budget, queueEntries = 0)
+            val snapshot = Diagnostics.snapshot(context, db, cache, budget, queueEntries = PlaybackService.queueEntryCount)
             call.resolve(
                 JSObject()
                     .put("databasePath", snapshot.databasePath)

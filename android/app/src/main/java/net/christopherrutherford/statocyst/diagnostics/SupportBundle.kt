@@ -4,6 +4,7 @@ import android.content.Context
 import net.christopherrutherford.statocyst.cache.MediaCache
 import net.christopherrutherford.statocyst.db.StatocystDatabase
 import net.christopherrutherford.statocyst.downloads.DownloadManager
+import net.christopherrutherford.statocyst.media.PlaybackService
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +33,7 @@ class SupportBundle(
             database = database,
             cache = cache,
             cacheBudgetBytes = cacheBudgetBytes,
-            queueEntries = 0,
+            queueEntries = PlaybackService.queueEntryCount,
         )
         val health = Diagnostics.health(
             context = context,
@@ -71,6 +72,20 @@ class SupportBundle(
             .put("integrity", snapshot.integrity)
             .put("queueEntries", snapshot.queueEntries)
             .put("trackCount", snapshot.trackCount)
+
+        PlaybackService.lastQueueEnd?.let { end ->
+            diagnostics.put(
+                "lastQueueEnd",
+                JSONObject()
+                    .put("index", end.index)
+                    .put("count", end.count)
+                    .put("nextIndex", end.nextIndex)
+                    .put("playWhenReady", end.playWhenReady)
+                    .put("shuffle", end.shuffle)
+                    .put("repeatMode", end.repeatMode)
+                    .put("recoveryRequested", end.recoveryRequested),
+            )
+        }
 
         val settings = readSettings(cacheBudgetBytes)
         val healthJson = JSONArray()

@@ -136,6 +136,7 @@ class PlaybackService : MediaLibraryService() {
                     maybeMarkPodcastStarted()
                 }
                 override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                    queueEntryCount = player.mediaItemCount
                     if (applyPendingShuffle()) return
                     persistQueue()
                     notifyBrowseChanged(BrowseIds.QUEUE)
@@ -162,6 +163,21 @@ class PlaybackService : MediaLibraryService() {
                     if (playbackState == Player.STATE_READY) endRecovery()
                     if (playbackState == Player.STATE_BUFFERING && playWhenReady) watchForStall() else stallWatch?.cancel()
                     publishWidget()
+                }
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (!events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) || player.playbackState != Player.STATE_ENDED) return
+                    val index = player.currentMediaItemIndex
+                    val count = player.mediaItemCount
+                    val next = QueueContinuity.nextAfterEnd(
+                        index, count, player.playWhenReady, player.shuffleModeEnabled, player.repeatMode,
+                    )
+                    val recover = next != null && player.playerError == null
+                    lastQueueEnd = QueueEnd(
+                        index, count, player.nextMediaItemIndex, player.playWhenReady,
+                        player.shuffleModeEnabled, player.repeatMode, recover,
+                    )
+                    android.util.Log.i(TAG, "ended $lastQueueEnd")
+                    if (next != null && recover) player.seekToDefaultPosition(next)
                 }
                 override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = publishWidget()
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -472,7 +488,10 @@ class PlaybackService : MediaLibraryService() {
         } catch (e: Exception) {
             android.util.Log.w(TAG, "final persist failed", e)
         }
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+            queueEntryCount = 0
+        }
         networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
         scope.cancel()
         librarySession.release()
@@ -1328,6 +1347,15 @@ class PlaybackService : MediaLibraryService() {
 
         @Volatile
         private var instance: PlaybackService? = null
+
+        // Diagnostics run off the player thread. Keep only counts and transport flags.
+        @Volatile
+        var queueEntryCount: Int = 0
+            private set
+
+        @Volatile
+        internal var lastQueueEnd: QueueEnd? = null
+            private set
 
         /** True while playback is held waiting for a network; surfaced as `waiting-network`. */
         @Volatile
