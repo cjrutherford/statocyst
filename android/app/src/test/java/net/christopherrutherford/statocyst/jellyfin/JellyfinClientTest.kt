@@ -70,6 +70,10 @@ class JellyfinClientTest {
                         val page = JSONArray().apply { (start until minOf(start + 2, 5)).forEach { put(JSONObject().put("Id", "a$it")) } }
                         json(JSONObject().put("Items", page).put("TotalRecordCount", 5))
                     }
+                req.path == "/Audio/gone/stream" -> FakeHttpServer.Response(404)
+                req.path == "/Audio/proxied/stream" ->
+                    FakeHttpServer.Response(302, headers = mapOf("Location" to "/elsewhere"))
+                req.path == "/Audio/broken/stream" -> FakeHttpServer.Response(500)
                 req.path.startsWith("/Audio/") && req.path.endsWith("/stream") ->
                     if (authed(req)) FakeHttpServer.Response(200, "audio/mpeg", ByteArray(4)) else FakeHttpServer.Response(401)
                 else -> FakeHttpServer.Response(404)
@@ -154,9 +158,17 @@ class JellyfinClientTest {
     }
 
     @Test
+    fun probeStreamIsUnknownWhenTheAnswerSaysNothingAboutTheSession() {
+        // A 404 (item gone or from another server), a proxy redirect or a 5xx must not read as "signed out".
+        assertNull(JellyfinClient.probeStream(server.url, "gone", goodToken))
+        assertNull(JellyfinClient.probeStream(server.url, "proxied", goodToken))
+        assertNull(JellyfinClient.probeStream(server.url, "broken", goodToken))
+    }
+
+    @Test
     fun probeStreamIsTrueOnlyForAnAuthorizedSession() {
-        assertTrue(JellyfinClient.probeStream(server.url, "item1", goodToken))
-        assertFalse(JellyfinClient.probeStream(server.url, "item1", "expired"))
+        assertEquals(true, JellyfinClient.probeStream(server.url, "item1", goodToken))
+        assertEquals(false, JellyfinClient.probeStream(server.url, "item1", "expired"))
         val probe = server.requests.first()
         assertEquals("HEAD", probe.method)
         assertEquals("/Audio/item1/stream", probe.path)

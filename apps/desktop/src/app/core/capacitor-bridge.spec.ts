@@ -106,6 +106,18 @@ describe('CapacitorBridge Jellyfin session storage', () => {
     expect(storage.keys().some((k) => k.includes('.token.'))).toBe(false);
   });
 
+  it('a direct sign-in stays connected when the stream probe is inconclusive, and only a rejected token signs out', async () => {
+    const { storage, native } = install();
+    storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server({ id: 'tmp', jellyfinId: '', connected: false })]));
+    const bridge: any = new CapacitorBridge();
+    expect((await bridge.jellyfin.login('https://jf.example', 'bob', 'pw')).ok).toBe(true);
+    // Native answers null for 404/redirect/5xx on the probe item (see JellyfinClient.probeStream).
+    native.plugin.validateSession = vi.fn(async () => ({ valid: null }));
+    expect((await bridge.jellyfin.listServers())[0]).toMatchObject({ connected: true, userName: 'bob' });
+    native.plugin.validateSession = vi.fn(async () => ({ valid: false }));
+    expect((await bridge.jellyfin.listServers())[0].connected).toBe(false);
+  });
+
   it('sync reads userId from native and sends no token from the renderer', async () => {
     const { storage, native } = install([{ serverId: 'jf1', url: 'https://jf.example', userId: 'u1', token: 't' }]);
     storage.setItem('statocyst.jellyfin.servers', JSON.stringify([server()]));

@@ -98,7 +98,13 @@ object JellyfinClient {
      * through, so only the media path answers the question the UI asks: "will
      * this session play?".
      */
-    fun probeStream(baseUrl: String, itemId: String, token: String): Boolean {
+    /**
+     * Whether [token] can still stream: true on 2xx, false only when the server rejects the
+     * credentials (401/403), null when the answer says nothing about the session (404 for an item
+     * that was removed or belongs to another server, 3xx from a proxy, 405/5xx, ...). A caller
+     * must not sign the user out on null.
+     */
+    fun probeStream(baseUrl: String, itemId: String, token: String): Boolean? {
         val url = baseUrl.trimEnd('/')
         val conn = JellyfinAuth.open(JellyfinAuth.streamUrl(url, itemId), token)
         conn.requestMethod = "HEAD"
@@ -107,7 +113,11 @@ object JellyfinClient {
         conn.readTimeout = 8_000
         conn.setRequestProperty("Accept", "*/*")
         return try {
-            conn.responseCode in 200..299
+            when (conn.responseCode) {
+                in 200..299 -> true
+                401, 403 -> false
+                else -> null
+            }
         } finally {
             conn.disconnect()
         }
