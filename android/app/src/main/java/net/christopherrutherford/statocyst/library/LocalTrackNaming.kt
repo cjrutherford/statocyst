@@ -53,3 +53,26 @@ object FolderArt {
     fun extensionOf(bytes: ByteArray): String =
         if (bytes.size > 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()) "png" else "jpg"
 }
+
+/** Pure decisions for filling in cover art on tracks imported before art was saved. */
+object ArtBackfill {
+    /**
+     * A local music track needs a backfill pass when it has no artwork (or its art file went
+     * missing) and has not been tried before. [artExists] reports whether a stored art path is
+     * still on disk.
+     */
+    fun needsBackfill(
+        sourceKind: String,
+        mediaKind: String,
+        artworkPath: String?,
+        alreadyTried: Boolean,
+        artExists: (String) -> Boolean = { true },
+    ): Boolean {
+        if (alreadyTried || sourceKind != "local" || mediaKind != "music") return false
+        return artworkPath.isNullOrBlank() || !artExists(artworkPath)
+    }
+
+    /** Parent document id of a SAF document id like `primary:Music/Album/01.mp3`, or null at the root. */
+    fun parentDocumentId(documentId: String): String? =
+        documentId.substringBeforeLast('/', "").takeIf { it.isNotEmpty() }
+}

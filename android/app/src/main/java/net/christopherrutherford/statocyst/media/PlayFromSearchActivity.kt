@@ -10,6 +10,7 @@ import android.widget.Toast
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionToken
@@ -45,9 +46,18 @@ class PlayFromSearchActivity : Activity() {
         future.addListener({
             try {
                 val controller = future.get()
+                // Start playback only once the service accepted the request. A
+                // "nothing found" request is rejected and the queue is unchanged, so
+                // an unconditional play() resumed whatever was paused before.
+                controller.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+                        controller.removeListener(this)
+                        controller.prepare()
+                        controller.play()
+                    }
+                })
                 controller.setMediaItem(MediaItem.Builder().setRequestMetadata(request).build())
-                controller.prepare()
-                controller.play()
                 handler.postDelayed({ MediaController.releaseFuture(future) }, RELEASE_DELAY_MS)
             } catch (e: Exception) {
                 android.util.Log.w("PlayFromSearch", "Could not start playback", e)

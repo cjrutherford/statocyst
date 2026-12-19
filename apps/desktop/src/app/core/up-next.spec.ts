@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueSnapshot } from '@statocyst/contracts';
-import { upNextEntries } from './up-next';
+import { shuffledPlayOrder, upNextEntries } from './up-next';
 
 const entry = (id: string) => ({ entryId: id, trackId: `t${id}`, track: { id: `t${id}` } as never });
 const queue = (over: Partial<QueueSnapshot> = {}): QueueSnapshot => ({
@@ -31,5 +31,17 @@ describe('upNextEntries', () => {
     const q = queue({ shuffle: true, upcomingEntryIds: ['zz', 'c'] });
     expect(upNextEntries(q).map((e) => e.entryId)).toEqual(['c']);
     expect(upNextEntries(queue({ currentEntryId: null })).map((e) => e.entryId)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('shuffledPlayOrder', () => {
+  it('lists the current entry then the real play order', () => {
+    const q = queue({ shuffle: true, upcomingEntryIds: ['e', 'a', 'd', 'c'] });
+    expect(shuffledPlayOrder(q)?.map((e) => e.entryId)).toEqual(['b', 'e', 'a', 'd', 'c']);
+  });
+
+  it('is null without shuffle or without a reported order', () => {
+    expect(shuffledPlayOrder(queue({ upcomingEntryIds: ['c'] }))).toBeNull();
+    expect(shuffledPlayOrder(queue({ shuffle: true }))).toBeNull();
   });
 });

@@ -159,6 +159,72 @@ class LibraryImporter(private val context: Context) {
         return Summary(imported, duplicates, missing, rejected)
     }
 
+    /**
+     * Fills in cover art for local tracks imported before art was saved, without a re-import.
+     * Embedded art is read from the stored copy; otherwise a folder cover image is used when the
+     * original file's folder is still reachable. Each track is tried once (recorded in
+     * preferences), so later startups only pay for one cheap catalog scan. Returns how many
+     * tracks gained art.
+     */
+    fun backfillArt(): Int {
+        val prefs = context.getSharedPreferences("art_backfill", Context.MODE_PRIVATE)
+        val tried = prefs.getStringSet("tried", emptySet()).orEmpty()
+        val todo = runBlocking { dao.getAll() }.filter {
+            ArtBackfill.needsBackfill(it.sourceKind, it.mediaKind, it.artworkPath, it.id in tried) { path -> File(path).exists() }
+        }
+        if (todo.isEmpty()) return 0
+        var updated = 0
+        val folderCache = HashMap<String, String?>()
+        for (track in todo) {
+            val art = try {
+                embeddedArtOf(track.path)?.let(::storeArt)
+                    ?: folderCache.getOrPut(track.pathKey.substringBeforeLast('/')) { folderArtFor(track.pathKey) }
+            } catch (_: Exception) {
+                null
+            }
+            if (art != null) {
+                runBlocking { dao.upsert(track.copy(artworkPath = art, updatedAt = Instant.now().toString())) }
+                updated++
+            }
+        }
+        prefs.edit().putStringSet("tried", tried + todo.map { it.id }).apply()
+        return updated
+    }
+
+    private fun embeddedArtOf(path: String): ByteArray? {
+        if (!File(path).isFile) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            retriever.embeddedPicture
+        } catch (_: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
+    }
+
+    /** Cover image next to the original file, for a `file:` path or a `saf:` document in a still-granted tree. */
+    private fun folderArtFor(pathKey: String): String? {
+        if (pathKey.startsWith("file:")) {
+            val parent = File(pathKey.removePrefix("file:")).parentFile ?: return null
+            val picked = FolderArt.pick(parent.list()?.toList().orEmpty()) ?: return null
+            return storeArt(File(parent, picked).readBytes())
+        }
+        if (!pathKey.startsWith("saf:")) return null
+        val uri = Uri.parse(pathKey.removePrefix("saf:"))
+        val treeId = DocumentsContract.getTreeDocumentId(uri)
+        val parentId = ArtBackfill.parentDocumentId(DocumentsContract.getDocumentId(uri)) ?: return null
+        val treeUri = DocumentsContract.buildTreeDocumentUri(uri.authority, treeId)
+        val siblings = queryChildren(treeUri, parentId).filter { it.mimeType != DocumentsContract.Document.MIME_TYPE_DIR }
+        val picked = FolderArt.pick(siblings.map { it.name }) ?: return null
+        val doc = siblings.first { it.name == picked }
+        val bytes = context.contentResolver
+            .openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, doc.documentId))
+            ?.use { it.readBytes() } ?: return null
+        return storeArt(bytes)
+    }
+
     fun removeTrack(trackId: String): Boolean {
         val entity = runBlocking { dao.getById(trackId) } ?: return false
         if (entity.sourceKind == "local") {

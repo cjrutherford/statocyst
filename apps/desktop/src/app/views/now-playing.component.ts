@@ -113,6 +113,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
             </div>
             <sc-artwork [track]="track" size="hero" />
             <div class="stage__pearl" aria-hidden="true"></div>
+            <div class="stage__surface" aria-hidden="true"></div>
           </div>
           }
 
@@ -164,18 +165,20 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
 
             <div class="seek">
               <span class="time">{{ formatDuration(displayPosition()) }}</span>
-              <input
-                class="range"
-                type="range"
-                min="0"
-                [max]="displayDuration()"
-                step="250"
-                [value]="displayPosition()"
-                [style.--progress]="progressPercent() + '%'"
-                aria-label="Seek position"
-                (input)="onSeekInput($event)"
-                (change)="onSeekCommit($event)"
-              />
+              <span class="seek-wave" [style.--progress]="progressPercent() + '%'">
+                <input
+                  class="range"
+                  type="range"
+                  min="0"
+                  [max]="displayDuration()"
+                  step="250"
+                  [value]="displayPosition()"
+                  [style.--progress]="progressPercent() + '%'"
+                  aria-label="Seek position"
+                  (input)="onSeekInput($event)"
+                  (change)="onSeekCommit($event)"
+                />
+              </span>
               <span class="time">{{ formatDuration(displayDuration()) }}</span>
             </div>
 
@@ -537,6 +540,49 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         border-radius: 18px;
         box-shadow: 0 16px 40px rgba(0, 12, 18, 0.22);
       }
+      /* Water surface rippling along the artwork's bottom edge. */
+      .stage__surface {
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 14px;
+        border-radius: 0 0 18px 18px;
+        pointer-events: none;
+        background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--aqua) 10%, transparent),
+          color-mix(in srgb, var(--cyan) 38%, transparent)
+        );
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath d='M0 7 Q15 0 30 7 T60 7 T90 7 T120 7 V14 H0 Z' fill='%23000'/%3E%3C/svg%3E") 0 0 / 120px 14px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath d='M0 7 Q15 0 30 7 T60 7 T90 7 T120 7 V14 H0 Z' fill='%23000'/%3E%3C/svg%3E") 0 0 / 120px 14px repeat-x;
+        animation: surface-drift 7s linear infinite;
+      }
+      .stage__surface::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(100deg, transparent 30%, var(--water-ripple) 50%, transparent 70%);
+        background-size: 200% 100%;
+        animation: surface-shimmer 5s ease-in-out infinite;
+      }
+      @keyframes surface-drift {
+        to {
+          -webkit-mask-position: -120px 0;
+          mask-position: -120px 0;
+        }
+      }
+      @keyframes surface-shimmer {
+        0%, 100% { background-position: 100% 0; }
+        50% { background-position: 0 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stage__surface,
+        .stage__surface::after {
+          animation: none;
+        }
+      }
       .stage__pearl {
         position: absolute;
         inset: 12% 12% auto;
@@ -688,6 +734,42 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         height: 20px;
         background: transparent;
         cursor: pointer;
+      }
+
+      /* Water ripple that trails the filled part of the seek bar. */
+      .seek-wave {
+        position: relative;
+        display: flex;
+        flex: 1;
+        align-items: center;
+      }
+      .seek-wave > .range {
+        width: 100%;
+      }
+      .seek-wave::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: calc(var(--progress, 0%) - 28px);
+        width: 28px;
+        height: 8px;
+        margin-top: -4px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, var(--water-wave));
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        animation: seek-wave 1.8s linear infinite;
+      }
+      @keyframes seek-wave {
+        to {
+          -webkit-mask-position: -24px 0;
+          mask-position: -24px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .seek-wave::after {
+          animation: none;
+        }
       }
       .range::-webkit-slider-runnable-track {
         height: 5px;

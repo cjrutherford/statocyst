@@ -18,6 +18,7 @@ import { IconComponent } from '../components/icon.component';
 import { PlaybackStore } from '../core/playback.store';
 import { NavigationStore } from '../core/navigation.store';
 import { DialogService } from '../core/dialog.service';
+import { shuffledPlayOrder } from '../core/up-next';
 import { formatDuration, formatLongDuration, pluralize } from '../core/format';
 
 @Component({
@@ -78,18 +79,13 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         }
         @if (playback.snapshot().shuffle) {
           <span class="dot">·</span>
-          <span>Shuffle on: plays in random order</span>
+          <span class="shuffled-label">Shuffled order</span>
         }
       </div>
-      @if (playback.snapshot().shuffle && playback.upNext().length) {
-        <p class="summary">
-          Next: {{ playback.upNext()[0].track.title }} · {{ playback.upNext()[0].track.artist }}
-        </p>
-      }
 
       @if (!active()) {
         <!-- Hidden views stay mounted; render no rows until the queue is the active destination. -->
-      } @else if (playback.queue().entries.length === 0) {
+      } @else if (rows().length === 0) {
         <div class="empty">
           <sc-icon name="queue" />
           <h2>The queue is empty</h2>
@@ -146,6 +142,7 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                   type="button"
                   class="icon-btn"
                   [disabled]="win().start + index === 0"
+                  [style.display]="shuffledOrder() ? 'none' : null"
                   [attr.aria-label]="'Move ' + entry.track.title + ' up'"
                   title="Move up"
                   (click)="move(entry.entryId, win().start + index, -1)"
@@ -155,7 +152,8 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                 <button
                   type="button"
                   class="icon-btn"
-                  [disabled]="win().start + index === playback.queue().entries.length - 1"
+                  [disabled]="win().start + index === rows().length - 1"
+                  [style.display]="shuffledOrder() ? 'none' : null"
                   [attr.aria-label]="'Move ' + entry.track.title + ' down'"
                   title="Move down"
                   (click)="move(entry.entryId, win().start + index, 1)"
@@ -220,6 +218,9 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         font-size: 0.76rem;
         color: var(--muted);
         letter-spacing: 0.04em;
+      }
+      .shuffled-label {
+        color: var(--cyan);
       }
       .dot {
         opacity: 0.5;
@@ -418,8 +419,14 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
   private readonly metrics = signal<{ rowH: number; top: number } | null>(null);
   protected readonly focusIndex = signal(-1);
 
+  /** Real play order while shuffled; null when the stored order is what plays. */
+  protected readonly shuffledOrder = computed(() => shuffledPlayOrder(this.playback.queue()) !== null);
+  protected readonly rows = computed(
+    () => shuffledPlayOrder(this.playback.queue()) ?? this.playback.queue().entries,
+  );
+
   protected readonly win = computed(() => {
-    const entries = this.playback.queue().entries;
+    const entries = this.rows();
     const total = entries.length;
     if (total <= QueueViewComponent.THRESHOLD) return { items: entries, start: 0, top: 0, bottom: 0 };
     const m = this.metrics();
@@ -513,6 +520,8 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
 
   protected move(entryId: string, index: number, delta: number): void {
     const target = index + delta;
+    // Reordering is disabled while shuffled: the list shows play order, not stored order.
+    if (this.shuffledOrder()) return;
     if (target < 0 || target >= this.playback.queue().entries.length) return;
     void this.playback.moveEntry(entryId, target);
   }

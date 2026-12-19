@@ -1241,15 +1241,11 @@ class PlaybackService : MediaLibraryService() {
                     return future("voice") {
                         val result = playFromVoice(query, title, artist, album)
                         if (result.mediaItems.isEmpty()) {
-                            // Nothing matched: leave what is playing alone, but tell the caller
-                            // so Assistant can say it and the phone can show it.
-                            mediaSession.sendError(
-                                controller,
-                                SessionError(
-                                    SessionError.ERROR_BAD_VALUE,
-                                    VoiceFeedback.notFoundMessage(VoiceFeedback.requestedOf(query, title, artist, album)),
-                                ),
-                            )
+                            // Nothing matched: report it, but fail the request instead of returning an
+                            // empty list, which Media3 would apply as "clear the queue".
+                            val requested = VoiceFeedback.requestedOf(query, title, artist, album)
+                            mediaSession.sendError(controller, VoiceFeedback.noMatchError(requested))
+                            throw VoiceNoMatchException(VoiceFeedback.notFoundMessage(requested))
                         }
                         result
                     }

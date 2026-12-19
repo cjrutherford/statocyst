@@ -167,19 +167,21 @@ import { formatDuration } from '../core/format';
 
         <div class="player__seek">
           <span class="player__time">{{ formatDuration(displayPosition()) }}</span>
-          <input
-            class="range range--seek"
-            type="range"
-            min="0"
-            [max]="displayDuration()"
-            step="250"
-            [value]="displayPosition()"
-            [style.--progress]="progressPercent() + '%'"
-            [disabled]="!track()"
-            aria-label="Seek position"
-            (input)="onSeekInput($event)"
-            (change)="onSeekCommit($event)"
-          />
+          <span class="seek-wave player__seekwrap" [style.--progress]="progressPercent() + '%'">
+            <input
+              class="range range--seek"
+              type="range"
+              min="0"
+              [max]="displayDuration()"
+              step="250"
+              [value]="displayPosition()"
+              [style.--progress]="progressPercent() + '%'"
+              [disabled]="!track()"
+              aria-label="Seek position"
+              (input)="onSeekInput($event)"
+              (change)="onSeekCommit($event)"
+            />
+          </span>
           <span class="player__time">{{ formatDuration(displayDuration()) }}</span>
         </div>
       </div>
@@ -498,10 +500,49 @@ import { formatDuration } from '../core/format';
         background: transparent;
         cursor: pointer;
       }
-      .range--seek {
+      .player__seekwrap {
         flex: 1;
         min-width: 80px;
       }
+      .range--seek {
+        flex: 1;
+        min-width: 0;
+      }
+      /* Water ripple that trails the filled part of the seek bar. */
+      .seek-wave {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .seek-wave > .range {
+        width: 100%;
+      }
+      .seek-wave::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: calc(var(--progress, 0%) - 28px);
+        width: 28px;
+        height: 8px;
+        margin-top: -4px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, var(--water-wave));
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        animation: seek-wave 1.8s linear infinite;
+      }
+      @keyframes seek-wave {
+        to {
+          -webkit-mask-position: -24px 0;
+          mask-position: -24px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .seek-wave::after {
+          animation: none;
+        }
+      }
+
       .range--volume {
         width: 88px;
       }
@@ -657,9 +698,27 @@ import { formatDuration } from '../core/format';
           background: var(--line);
         }
         .player__hairline span {
+          position: relative;
           display: block;
           height: 100%;
           background: var(--np-accent);
+        }
+        .player__hairline span::after {
+          content: '';
+          position: absolute;
+          right: 0;
+          top: -3px;
+          width: 28px;
+          height: 8px;
+          background: linear-gradient(90deg, transparent, var(--water-wave));
+          -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+          animation: seek-wave 1.8s linear infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .player__hairline span::after {
+            animation: none;
+          }
         }
         .player__queue {
           display: inline-grid;

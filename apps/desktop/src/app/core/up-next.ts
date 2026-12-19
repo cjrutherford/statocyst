@@ -20,3 +20,15 @@ export function upNextEntries(queue: QueueSnapshot, limit = 3): QueueEntryView[]
   }
   return index < 0 ? queue.entries.slice(0, limit) : queue.entries.slice(index + 1, index + 1 + limit);
 }
+
+/**
+ * The queue as it will actually play while shuffled: the current entry followed by
+ * every upcoming entry. Null when shuffle is off or the host reports no order, in
+ * which case callers show the stored queue order.
+ */
+export function shuffledPlayOrder(queue: QueueSnapshot): QueueEntryView[] | null {
+  if (!queue.shuffle || !queue.upcomingEntryIds) return null;
+  const current = queue.entries.find((entry) => entry.entryId === queue.currentEntryId);
+  const upcoming = upNextEntries(queue, Number.POSITIVE_INFINITY);
+  return current ? [current, ...upcoming] : upcoming;
+}

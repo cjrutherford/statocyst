@@ -27,6 +27,7 @@ export class LibraryStore {
     this.lastImport.set(null);
   }
 
+  private changeListening = false;
   private importProgressUnsubscribe: (() => void) | null = null;
 
   /** Hidden duplicate id -> id of the row shown in its place. */
@@ -79,6 +80,10 @@ export class LibraryStore {
       const tracks = await bridge().library.listTracks();
       this.tracks.set(tracks);
       this.loaded.set(true);
+      if (!this.changeListening && typeof window !== 'undefined') {
+        this.changeListening = true;
+        window.addEventListener('statocyst:library-changed', () => void this.refresh());
+      }
       if (typeof performance !== 'undefined') performance.mark('statocyst:library-ready');
       // Counts are decorative and can land after the first paint.
       void bridge()

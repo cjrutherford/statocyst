@@ -212,6 +212,9 @@ export class CapacitorBridge {
       };
       for (const listener of this.importListeners) listener(progress);
     });
+    void plugin.addListener('libraryChanged', () => {
+      window.dispatchEvent(new CustomEvent('statocyst:library-changed'));
+    });
     void plugin.addListener('cacheChanged', () => {
       for (const listener of this.cacheListeners) listener();
     });

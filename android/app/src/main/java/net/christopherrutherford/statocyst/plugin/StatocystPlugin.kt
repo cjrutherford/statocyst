@@ -33,6 +33,7 @@ import net.christopherrutherford.statocyst.jellyfin.JellyfinSession
 import net.christopherrutherford.statocyst.jellyfin.JellyfinSessions
 import net.christopherrutherford.statocyst.downloads.QueueSnapshot
 import net.christopherrutherford.statocyst.jellyfin.JellyfinArtwork
+import net.christopherrutherford.statocyst.jellyfin.JellyfinAlbumArt
 import net.christopherrutherford.statocyst.jellyfin.JellyfinClient
 import net.christopherrutherford.statocyst.library.Duplicates
 import net.christopherrutherford.statocyst.library.LibraryImporter
@@ -512,6 +513,12 @@ class StatocystPlugin : Plugin() {
         super.load()
         DownloadCenter.queue(context).addListener(downloadQueueListener)
         connectController()
+        io {
+            if (importer.backfillArt() > 0) {
+                PlaybackService.onCatalogChanged()
+                emit("libraryChanged", JSObject())
+            }
+        }
         PlaybackService.favoritesListener = { ids ->
             emit("favoritesChanged", JSObject().put("favorites", JSArray(ids)))
         }
@@ -1510,11 +1517,12 @@ class StatocystPlugin : Plugin() {
             val pageSize = 200
             var total = 0
             val seen = HashSet<String>()
+            val albumArt = JellyfinAlbumArt(runCatching { JellyfinClient.listAlbums(url, userId, token) }.getOrDefault(emptyList()))
             do {
                 val (items, totalCount) = JellyfinClient.listAudioItems(url, userId, token, startIndex, pageSize)
                 total = totalCount
                 for (item in items) {
-                    val entity = scopedToServer(jellyfinEntity(item, serverId, serverName))
+                    val entity = scopedToServer(jellyfinEntity(item, serverId, serverName, albumArt))
                     dao.upsert(entity)
                     seen += entity.id
                     imported++
@@ -1913,8 +1921,8 @@ class StatocystPlugin : Plugin() {
             return LocalMediaServer.extArtUri(context, artist, t.album, null, null, t.artworkPath)
                 ?: t.artworkPath?.let { LocalMediaServer.localUri(context, File(it)) }
         }
-        val itemId = t.albumId?.takeIf { it.isNotEmpty() } ?: t.id.removePrefix("jf-")
-        val tag = if (t.albumId.isNullOrEmpty()) "" else t.jellyfinImageTag.orEmpty()
+        val itemId = t.albumId?.takeIf { it.isNotEmpty() } ?: t.path.ifEmpty { t.id.removePrefix("jf-") }
+        val tag = t.jellyfinImageTag.orEmpty().takeIf { !t.albumId.isNullOrEmpty() } ?: ""
         return LocalMediaServer.extArtUri(context, artist, t.album, itemId, tag)
             ?: LocalMediaServer.artUri(context, itemId, tag)
     }
@@ -2013,7 +2021,17 @@ class StatocystPlugin : Plugin() {
         return if (ownedByOther || dao.getById(scoped.id) != null) scoped else entity
     }
 
-    private fun jellyfinEntity(item: org.json.JSONObject, serverId: String, serverName: String): MediaItemEntity {
+    private fun jellyfinEntity(
+        item: org.json.JSONObject,
+        serverId: String,
+        serverName: String,
+        albumArt: JellyfinAlbumArt = JellyfinAlbumArt(emptyList()),
+    ): MediaItemEntity {
+        val art = albumArt.resolve(item)
+        val artists = item.optJSONArray("Artists")
+        val albumArtist = JellyfinAlbumArt.clean(item.optString("AlbumArtist"))
+        val artist = (0 until (artists?.length() ?: 0)).firstNotNullOfOrNull { JellyfinAlbumArt.clean(artists?.optString(it)) }
+            ?: albumArtist ?: "Unknown artist"
         val source = item.optJSONArray("MediaSources")?.optJSONObject(0)
         val now = java.time.Instant.now().toString()
         return MediaItemEntity(
@@ -2026,9 +2044,9 @@ class StatocystPlugin : Plugin() {
             sizeBytes = source?.optLong("Size") ?: 0,
             mtimeMs = 0,
             title = item.optString("Name"),
-            artist = item.optJSONArray("Artists")?.optString(0) ?: item.optString("AlbumArtist", "Unknown artist"),
-            album = item.optString("Album", "Unknown album"),
-            albumArtist = item.optString("AlbumArtist", "Unknown artist"),
+            artist = artist,
+            album = JellyfinAlbumArt.clean(item.optString("Album")) ?: "Unknown album",
+            albumArtist = albumArtist ?: artist,
             trackNo = if (item.has("IndexNumber")) item.getInt("IndexNumber") else null,
             discNo = if (item.has("ParentIndexNumber")) item.getInt("ParentIndexNumber") else null,
             year = if (item.has("ProductionYear")) item.getInt("ProductionYear") else null,
@@ -2042,9 +2060,8 @@ class StatocystPlugin : Plugin() {
             codec = source?.optString("Codec"),
             format = source?.optString("Container"),
             artworkPath = null,
-            jellyfinImageTag = item.optString("AlbumPrimaryImageTag").takeIf { it.isNotEmpty() }
-                ?: item.optJSONObject("ImageTags")?.optString("Primary")?.takeIf { it.isNotEmpty() },
-            albumId = item.optString("AlbumId").takeIf { it.isNotEmpty() },
+            jellyfinImageTag = art.tag,
+            albumId = art.itemId.takeIf { it.isNotEmpty() },
             sourceKind = "jellyfin",
             sourceLabel = serverName,
             addedAt = now,

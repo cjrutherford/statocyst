@@ -70,7 +70,15 @@ export class JellyfinStore {
 
   async login(url: string, username: string, password: string): Promise<JellyfinResult<JellyfinServerView>> {
     return this.run(async () => {
-      const result = await bridge().jellyfin.login(url, username, password);
+      // Native hosts reject the call on HTTP errors instead of returning a
+      // failed result; without this the sign-in failed with no feedback.
+      let result: JellyfinResult<JellyfinServerView>;
+      try {
+        result = await bridge().jellyfin.login(url, username, password);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
+        result = { ok: false, error: { code: 'AUTH_FAILED', message } } as JellyfinResult<JellyfinServerView>;
+      }
       if (result.ok) this.toasts.success('Signed in', `Connected as ${result.value.userName}`);
       if (result.ok) this.emit({ kind: 'signedIn', server: result.value });
       else this.toasts.error('Sign-in failed', result.error.message);
