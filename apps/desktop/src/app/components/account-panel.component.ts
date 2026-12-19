@@ -41,7 +41,7 @@ import { OtAuthService } from '../core/ot-auth.service';
           <p class="panel__hint">Manage your relay subscription and servers</p>
         </div>
       } @else {
-        <div class="account__actions">
+        <div class="account__actions account__actions--signin">
           <button type="button" class="btn" [disabled]="account.busy()" (click)="account.signIn()">Sign in with Statocyst</button>
         </div>
       }
@@ -78,6 +78,7 @@ import { OtAuthService } from '../core/ot-auth.service';
       .account__who { margin: 0 0 0.75rem; }
       .account__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
       .account__actions .btn { min-height: 44px; }
+      .account__actions--signin { margin-top: 1rem; }
       .account__relay { margin-top: 0.75rem; align-items: center; }
       .account__relay .panel__hint { margin: 0; }
       .account__spinner { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.4em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -0.1em; animation: account-spin 0.8s linear infinite; }

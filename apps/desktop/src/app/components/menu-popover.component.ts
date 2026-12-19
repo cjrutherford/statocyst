@@ -126,7 +126,7 @@ export interface MenuOption {
       .item:hover,
       .item:focus-visible,
       .item[aria-checked='true'] {
-        background: var(--menu-hover, rgba(148, 197, 255, 0.12));
+        background: var(--menu-hover, color-mix(in srgb, var(--text) 12%, transparent));
       }
       @media (forced-colors: active) {
         .menu {

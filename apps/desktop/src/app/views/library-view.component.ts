@@ -253,7 +253,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               (keydown)="onModeTabKeydown($event)"
             >
               Tracks
-              <span>{{ library.tracks().length }}</span>
+              <span>{{ search().trim() ? filtered().length : library.tracks().length }}</span>
             </button>
             <button
               type="button"
@@ -265,7 +265,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               (keydown)="onModeTabKeydown($event)"
             >
               Albums
-              <span>{{ library.albums().length }}</span>
+              <span>{{ search().trim() ? searchAlbums().length : library.albums().length }}</span>
             </button>
             <button
               type="button"
@@ -277,7 +277,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               (keydown)="onModeTabKeydown($event)"
             >
               Artists
-              <span>{{ artists().length }}</span>
+              <span>{{ search().trim() ? searchArtists().length : artists().length }}</span>
             </button>
           </div>
           </div>
@@ -725,8 +725,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         gap: 14px;
         padding: 12px 16px;
         border-radius: 14px;
-        border: 1px solid rgba(56, 225, 255, 0.22);
-        background: rgba(56, 225, 255, 0.05);
+        border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
+        background: color-mix(in srgb, var(--cyan) 5%, transparent);
         font-size: 0.84rem;
       }
       .import-progress__text {
@@ -772,8 +772,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         }
       }
       .import-panel {
-        border: 1px solid rgba(56, 225, 255, 0.22);
-        background: rgba(56, 225, 255, 0.05);
+        border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
+        background: color-mix(in srgb, var(--cyan) 5%, transparent);
         border-radius: var(--radius);
         padding: 12px 16px;
         font-size: 0.86rem;
@@ -912,9 +912,9 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         border-radius: 8px;
         background: linear-gradient(
           100deg,
-          rgba(148, 197, 255, 0.08) 30%,
-          rgba(148, 197, 255, 0.2) 50%,
-          rgba(148, 197, 255, 0.08) 70%
+          color-mix(in srgb, var(--text) 8%, transparent) 30%,
+          color-mix(in srgb, var(--text) 20%, transparent) 50%,
+          color-mix(in srgb, var(--text) 8%, transparent) 70%
         );
         background-size: 220% 100%;
         animation: skeleton-shimmer 1.4s linear infinite;
@@ -950,7 +950,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         .skeleton__art,
         .skeleton__lines i {
           animation: none;
-          background: rgba(148, 197, 255, 0.14);
+          background: color-mix(in srgb, var(--text) 14%, transparent);
         }
       }
       :host-context([data-resolved-theme='light']) .skeleton__art,
@@ -986,7 +986,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       .mode-tabs button span {
         font-size: 0.66rem;
         color: var(--muted);
-        background: rgba(148, 197, 255, 0.1);
+        background: color-mix(in srgb, var(--text) 10%, transparent);
         padding: 1px 7px;
         border-radius: 999px;
       }
@@ -1027,7 +1027,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         place-items: center;
         aspect-ratio: 1;
         border-radius: 50%;
-        background: linear-gradient(140deg, rgba(56, 225, 255, 0.24), rgba(167, 139, 250, 0.24));
+        background: linear-gradient(140deg, color-mix(in srgb, var(--cyan) 24%, transparent), color-mix(in srgb, var(--violet) 24%, transparent));
       }
       .detail__text {
         flex: 1;
@@ -1105,7 +1105,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         background: var(--surface-2);
       }
       .detail-track.is-current .detail-track__title {
-        color: var(--accent, #38e1ff);
+        color: var(--accent, var(--cyan));
       }
       .detail-track.is-missing {
         opacity: 0.5;
@@ -1137,8 +1137,8 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         gap: 12px;
         padding: 8px 14px;
         border-radius: 12px;
-        border: 1px solid rgba(56, 225, 255, 0.22);
-        background: rgba(56, 225, 255, 0.05);
+        border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
+        background: color-mix(in srgb, var(--cyan) 5%, transparent);
         font-size: 0.82rem;
       }
       .filter-bar__label {
@@ -1224,7 +1224,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         animation-delay: min(calc(var(--i, 0) * 24ms), 480ms);
       }
       .artist-card:hover {
-        border-color: rgba(56, 225, 255, 0.4);
+        border-color: color-mix(in srgb, var(--cyan) 40%, transparent);
         background: var(--surface-3);
         transform: translateY(-3px);
         box-shadow: 0 18px 42px rgba(0, 8, 26, 0.42);
@@ -1237,7 +1237,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         height: 64px;
         border-radius: 50%;
         overflow: hidden;
-        background: linear-gradient(140deg, rgba(56, 225, 255, 0.24), rgba(167, 139, 250, 0.24));
+        background: linear-gradient(140deg, color-mix(in srgb, var(--cyan) 24%, transparent), color-mix(in srgb, var(--violet) 24%, transparent));
       }
       .artist-card__avatar sc-artwork {
         width: 100%;
@@ -1371,7 +1371,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       }
       .track-row td {
         padding: 8px 12px;
-        border-bottom: 1px solid rgba(148, 197, 255, 0.07);
+        border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
         vertical-align: middle;
       }
       .track-row:last-child td {
@@ -1444,7 +1444,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         font-size: 0.64rem;
         letter-spacing: 0.1em;
         color: var(--cyan);
-        border: 1px solid rgba(56, 225, 255, 0.28);
+        border: 1px solid color-mix(in srgb, var(--cyan) 28%, transparent);
         border-radius: 6px;
         padding: 2px 6px;
       }
@@ -1465,7 +1465,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
       }
       .icon-btn--active {
         color: var(--cyan);
-        background: rgba(56, 225, 255, 0.14);
+        background: color-mix(in srgb, var(--cyan) 14%, transparent);
       }
       .icon-btn--danger:hover {
         color: var(--danger);
@@ -1545,7 +1545,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         flex-wrap: wrap;
         padding: 10px 12px;
         border-radius: 12px;
-        border: 1px solid rgba(56, 225, 255, 0.22);
+        border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
         background: rgba(11, 18, 36, 0.92);
         backdrop-filter: blur(8px);
       }
@@ -1566,7 +1566,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
         accent-color: var(--cyan);
       }
       .track-row.is-selected {
-        background: rgba(56, 225, 255, 0.06);
+        background: color-mix(in srgb, var(--cyan) 6%, transparent);
       }
       .context-backdrop {
         position: fixed;

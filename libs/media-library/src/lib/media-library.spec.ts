@@ -7,6 +7,8 @@ import {
   computePathKey,
   extensionOf,
   fallbackTitle,
+  fallbackTrackNo,
+  pickFolderArtName,
   isSupportedAudioPath,
   pathIsInside,
   scanPaths,
@@ -26,8 +28,27 @@ afterEach(async () => {
 });
 
 describe('local media import', () => {
+  it('falls back to cover.jpg in the folder when a file has no embedded art', async () => {
+    const dir = await tempDir();
+    const { readdir } = await import('node:fs/promises');
+    const ogg = (await readdir(fixtures)).find((name) => name.endsWith('.ogg'))!;
+    await copyFile(join(fixtures, ogg), join(dir, ogg));
+    await writeFile(join(dir, 'Cover.JPG'), new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    const result = await scanPaths([dir]);
+    expect(result.tracks).toHaveLength(1);
+    expect(result.tracks[0].artwork?.mimeType).toBe('image/jpeg');
+    expect(result.tracks[0].artwork?.data.length).toBe(7);
+  });
+
   it('reads real MP3, FLAC, OGG and WAV fixtures with metadata and artwork', async () => {
-    const result = await scanPaths([fixtures]);
+    // Scan copies of the audio only: CI's fixtures folder may hold a cover.jpg, which the
+    // folder-art fallback would hand to the OGG fixture that carries no embedded art.
+    const dir = await tempDir();
+    const { readdir } = await import('node:fs/promises');
+    for (const name of await readdir(fixtures)) {
+      if (/\.(mp3|flac|ogg|wav)$/i.test(name)) await copyFile(join(fixtures, name), join(dir, name));
+    }
+    const result = await scanPaths([dir]);
     expect(result.rejected).toEqual([]);
     expect(result.tracks).toHaveLength(4);
     const byExtension = new Map(result.tracks.map((track) => [track.ext, track]));
@@ -198,6 +219,11 @@ describe('local media import', () => {
     expect(isSupportedAudioPath('/music/Song.FLAC')).toBe(true);
     expect(isSupportedAudioPath('/music/Song.txt')).toBe(false);
     expect(fallbackTitle('01 - Sonar_Bloom.mp3')).toBe('Sonar Bloom');
+    expect(fallbackTitle('04-abyssal-pulse.wav')).toBe('Abyssal Pulse');
+    expect(fallbackTrackNo('04-abyssal-pulse.wav')).toBe(4);
+    expect(fallbackTrackNo('1999.mp3')).toBeNull();
+    expect(pickFolderArtName(['a.mp3', 'Folder.PNG', 'cover.jpg'])).toBe('cover.jpg');
+    expect(pickFolderArtName(['a.mp3', 'photo.jpg', 'cover.gif'])).toBeNull();
     expect(artworkExtension('image/png')).toBe('png');
     expect(artworkExtension('image/svg+xml')).toBeNull();
     expect(pathIsInside('/music', '/music/album/song.mp3')).toBe(true);

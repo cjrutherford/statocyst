@@ -12,6 +12,7 @@ import {
 import type { AppInfo } from '@statocyst/contracts';
 import { IconComponent, type IconName } from './components/icon.component';
 import { PlayerBarComponent } from './components/player-bar.component';
+import { AmbientWaterComponent } from './components/ambient-water.component';
 import { TransitionFoamComponent } from './components/transition-foam.component';
 import { AudioEngineService } from './core/audio-engine.service';
 import { DeepLinkService } from './core/deep-link.service';
@@ -66,6 +67,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
     DownloadStatusComponent,
     IconComponent,
     PlayerBarComponent,
+    AmbientWaterComponent,
     TransitionFoamComponent,
     LibraryViewComponent,
     NowPlayingViewComponent,
@@ -98,6 +100,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         </button>
       }
 
+      <sc-ambient-water />
       <div class="app" [class.is-offline]="!online()">
         <aside class="sidebar" aria-label="Primary">
           <div class="brand">
@@ -117,7 +120,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
                 [attr.aria-current]="navigation.view() === item.id ? 'page' : null"
                 [attr.aria-label]="item.label"
                 [attr.title]="item.label"
-                (click)="navigate(item.id)"
+                (click)="navigation.markTopLevel(); navigate(item.id)"
               >
                 <sc-icon [name]="item.icon" />
                 <span class="nav__label">{{ item.label }}</span>
@@ -337,7 +340,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
       }
       .nav__item:hover {
         color: var(--text);
-        background: rgba(148, 197, 255, 0.06);
+        background: color-mix(in srgb, var(--text) 6%, transparent);
       }
       .nav__item.is-active {
         font-weight: 650;
@@ -358,7 +361,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         font-size: 0.64rem;
         padding: 1px 7px;
         border-radius: 999px;
-        background: rgba(148, 197, 255, 0.12);
+        background: color-mix(in srgb, var(--text) 12%, transparent);
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
@@ -381,7 +384,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         width: 7px;
         height: 7px;
         border-radius: 50%;
-        background: rgba(148, 197, 255, 0.4);
+        background: color-mix(in srgb, var(--text) 40%, transparent);
       }
       .status[data-state='playing'] .status__dot {
         background: var(--cyan);
@@ -443,10 +446,10 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         width: 54px;
         height: 54px;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.4);
+        border: 1px solid color-mix(in srgb, var(--cyan) 40%, transparent);
         box-shadow:
-          0 0 30px rgba(56, 225, 255, 0.2),
-          inset 0 0 20px rgba(56, 225, 255, 0.16);
+          0 0 30px color-mix(in srgb, var(--cyan) 20%, transparent),
+          inset 0 0 20px color-mix(in srgb, var(--cyan) 16%, transparent);
         animation: pulse 1.6s ease-in-out infinite;
       }
       .fatal {
@@ -476,7 +479,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
         font-size: 0.82em;
         padding: 2px 6px;
         border-radius: 6px;
-        background: rgba(148, 197, 255, 0.1);
+        background: color-mix(in srgb, var(--text) 10%, transparent);
       }
       .toasts {
         position: fixed;

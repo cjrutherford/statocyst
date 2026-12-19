@@ -68,6 +68,21 @@ async function queueLength(page: Page): Promise<number> {
   );
 }
 
+async function enqueueLibrary(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const api = (
+      window as unknown as {
+        statocyst: {
+          library: { listTracks(): Promise<{ id: string }[]> };
+          playback: { command(command: unknown): Promise<unknown> };
+        };
+      }
+    ).statocyst;
+    const trackIds = (await api.library.listTracks()).map((track) => track.id);
+    await api.playback.command({ type: 'enqueue', trackIds, position: 'end' });
+  });
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   // Let view/toast animations settle so evidence screenshots are not caught mid-fade.
   // Evidence images are tracked; capture only when STATOCYST_CAPTURE_EVIDENCE=1.
@@ -102,6 +117,8 @@ test('local import, real playback, queue edits and restart recovery', async () =
     await page.getByRole('button', { name: /load demo/i }).first().click();
     await expect.poll(() => page!.locator('tr.track-row').count(), { timeout: 30_000 }).toBe(4);
     await expect(page.getByRole('tab', { name: /Tracks/ })).toContainText('4');
+    // Importing no longer auto-queues (the user picks what to play), so queue the library explicitly.
+    await enqueueLibrary(page);
     await expect.poll(() => queueLength(page!), { timeout: 15_000 }).toBe(4);
     await shot(page, '02-library-tracks.png');
 
