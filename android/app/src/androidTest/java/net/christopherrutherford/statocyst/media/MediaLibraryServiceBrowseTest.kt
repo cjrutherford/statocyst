@@ -334,7 +334,18 @@ class MediaLibraryServiceBrowseTest {
         waitFor {
             app { browser.currentMediaItem?.mediaMetadata?.extras?.getString("trackId") } == "zz-fix-012"
         }
-        assertEquals(1, app { browser.mediaItemCount })
+        // A named song starts a radio: the song first, then similar tracks.
+        waitFor { app { browser.mediaItemCount } > 1 }
+        assertEquals(0, app { browser.currentMediaItemIndex })
+
+        // "Play music" names nothing, so it also starts a radio rather than queueing nothing.
+        app { browser.clearMediaItems() }
+        waitFor { app { browser.mediaItemCount } == 0 }
+        val generic = MediaItem.Builder()
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("play music").build())
+            .build()
+        app { browser.setMediaItem(generic) }
+        waitFor { app { browser.mediaItemCount } > 1 }
 
         // Artist voice request queues every track by that artist (fixtures + ordering by title).
         val artistVoice = MediaItem.Builder()

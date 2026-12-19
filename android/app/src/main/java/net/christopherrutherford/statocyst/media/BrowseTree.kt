@@ -262,10 +262,21 @@ object BrowseTree {
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")
     private fun normalize(text: String): String = text.lowercase().replace(nonWord, " ").trim()
 
+    /**
+     * What a voice request resolved to: [song] is true when it names one song (exactly, or as the
+     * best title match), so the caller can start a radio from `ids.first()`; false when it names a
+     * whole artist or album, which is played as is.
+     */
+    data class VoiceMatch(val ids: List<String>, val song: Boolean)
+
     /** Assistant can supply the same request as free text, structured fields, or both. */
     fun voiceTracks(
         query: String, data: BrowseData, title: String = "", artist: String = "", album: String = "",
-    ): List<String> {
+    ): List<String> = voiceMatch(query, data, title, artist, album).ids
+
+    fun voiceMatch(
+        query: String, data: BrowseData, title: String = "", artist: String = "", album: String = "",
+    ): VoiceMatch {
         val spoken = normalize(query).removeSuffix(" on statocyst")
         val request = spoken.removePrefix("play ").removePrefix("the song ")
         val namedTitle = normalize(title)
@@ -281,22 +292,38 @@ object BrowseTree {
             if (namedAlbum.isNotEmpty()) matches.firstOrNull { normalize(it.album) == namedAlbum }?.let { return it.id }
             return matches.firstOrNull()?.id
         }
+        fun one(id: String) = VoiceMatch(listOf(id), song = true)
+        fun searched(terms: String) =
+            collection(normalize(terms), data.tracks)?.let { VoiceMatch(it, song = false) }
+                ?: VoiceMatch(search(terms, data), song = true)
 
         // Preserve literal titles such as "Stand By Me" before interpreting "by".
         if (namedTitle.isNotEmpty()) {
-            song(namedTitle, namedArtist.ifEmpty { request.substringAfterLast(" by ", "") })?.let { return listOf(it) }
+            song(namedTitle, namedArtist.ifEmpty { request.substringAfterLast(" by ", "") })?.let { return one(it) }
         }
-        if (spoken != request) song(spoken, namedArtist)?.let { return listOf(it) }
-        song(request, namedArtist)?.let { return listOf(it) }
+        if (spoken != request) song(spoken, namedArtist)?.let { return one(it) }
+        song(request, namedArtist)?.let { return one(it) }
         if (" by " in request) {
             val name = request.substringBeforeLast(" by ")
             val performer = request.substringAfterLast(" by ")
-            song(name, performer)?.let { return listOf(it) }
-            return search("$name $performer", data)
+            song(name, performer)?.let { return one(it) }
+            return searched("$name $performer")
         }
         val terms = listOf(namedTitle.ifEmpty { request.ifEmpty { namedAlbum } }, namedArtist)
             .filter { it.isNotEmpty() }.distinct().joinToString(" ")
-        return search(terms, data)
+        return searched(terms)
+    }
+
+    /** The whole artist or album when [q] (normalized) is exactly its name, otherwise null. */
+    private fun collection(q: String, tracks: List<MediaItemEntity>, limit: Int = 100): List<String>? {
+        if (q.isEmpty()) return null
+        tracks.firstOrNull { normalize(it.albumArtist ?: it.artist) == q }?.let {
+            return artistTrackIds(BrowseIds.artist(it.albumArtist ?: it.artist), tracks).take(limit)
+        }
+        tracks.firstOrNull { normalize(it.album) == q }?.let {
+            return albumTrackIds(BrowseIds.album(it.albumArtist ?: it.artist, it.album), tracks).take(limit)
+        }
+        return null
     }
 
     /**
@@ -308,12 +335,7 @@ object BrowseTree {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
         val tracks = data.tracks
-        tracks.firstOrNull { normalize(it.albumArtist ?: it.artist) == q }?.let {
-            return artistTrackIds(BrowseIds.artist(it.albumArtist ?: it.artist), tracks).take(limit)
-        }
-        tracks.firstOrNull { normalize(it.album) == q }?.let {
-            return albumTrackIds(BrowseIds.album(it.albumArtist ?: it.artist, it.album), tracks).take(limit)
-        }
+        collection(q, tracks, limit)?.let { return it }
         val words = q.split(' ')
         return tracks.mapNotNull { t ->
             val title = normalize(t.title)
