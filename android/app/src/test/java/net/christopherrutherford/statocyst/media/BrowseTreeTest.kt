@@ -2,6 +2,7 @@ package net.christopherrutherford.statocyst.media
 
 import net.christopherrutherford.statocyst.db.MediaItemEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -327,6 +328,20 @@ class BrowseTreeTest {
         assertEquals(listOf("t1"), BrowseTree.voiceTracks("Eat The Elephant", data))
         assertEquals(emptyList<String>(), BrowseTree.voiceTracks("Cochise by Nobody", library))
         assertEquals(setOf("t1", "t2", "t3"), BrowseTree.voiceTracks("", data, artist = "A Perfect Circle").toSet())
+    }
+
+    @Test
+    fun voiceMatchFlagsSongRequestsForRadio() {
+        val library = BrowseData(catalog + entity("song", "Stand By Me", "Ben E. King", "Singles"))
+        assertEquals(BrowseTree.VoiceMatch(listOf("song"), song = true), BrowseTree.voiceMatch("Play Stand By Me", library))
+        assertEquals(BrowseTree.VoiceMatch(listOf("t1"), song = true), BrowseTree.voiceMatch("", data, title = "Eat The Elephant"))
+        // A partial title is still a song request; its best match seeds the radio.
+        val partial = BrowseTree.voiceMatch("stand by", library)
+        assertTrue(partial.song)
+        assertEquals("song", partial.ids.first())
+        // A whole artist or album is played as is, not as a radio.
+        assertFalse(BrowseTree.voiceMatch("Audioslave", data).song)
+        assertFalse(BrowseTree.voiceMatch("", data, artist = "A Perfect Circle").song)
     }
 
     @Test

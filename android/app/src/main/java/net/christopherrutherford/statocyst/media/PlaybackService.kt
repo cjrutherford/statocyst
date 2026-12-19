@@ -1286,19 +1286,31 @@ class PlaybackService : MediaLibraryService() {
             return MediaSession.MediaItemsWithStartPosition(items, if (items.isEmpty()) C.INDEX_UNSET else 0, 0L)
         }
 
-        /** "Play X" from Assistant / the car mic: queue the best matches (or something sensible for "play music"). */
+        /**
+         * "Play X" from Assistant / the car mic. A request that names a song starts a radio from
+         * it; "play music" (or an empty query) starts a radio from a favorite or recent song; an
+         * artist or album name plays that artist/album. Only an empty library queues nothing.
+         */
         private suspend fun playFromVoice(query: String, title: String, artist: String, album: String): MediaSession.MediaItemsWithStartPosition {
             val data = browseData()
-            val ids = if (query.isBlank() && title.isEmpty() && artist.isEmpty() && album.isEmpty()) {
-                val pool = (data.favorites + data.recents).distinct().filter { id -> data.tracks.any { it.id == id } }
-                (pool.ifEmpty { data.tracks.map { it.id } }).shuffled().take(100).also { player.shuffleModeEnabled = true }
-            } else {
-                val seedQuery = RadioScorer.seedQueryOf(query)
-                val seed = seedQuery?.takeIf { it.isNotEmpty() }?.let { BrowseTree.voiceTracks(it, data).firstOrNull() }
-                if (seed != null) return playRadio(seed)
-                withContext(Dispatchers.Default) { BrowseTree.voiceTracks(query, data, title, artist, album) }
+            if (title.isEmpty() && artist.isEmpty() && album.isEmpty() && RadioScorer.isGenericRequest(query)) {
+                val known = data.tracks.map { it.id }.toSet()
+                val pool = (data.favorites + data.recents).distinct().filter { it in known }
+                val seed = pool.ifEmpty { known.toList() }.randomOrNull()
+                    ?: return MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, 0L)
+                android.util.Log.i(TAG, "voice \"$query\": generic request, radio from $seed")
+                return playRadio(seed)
             }
-            val items = ids.mapNotNull { resolveItem(QueueItems.placeholder(QueueItems.newEntryId(), it)) }
+            RadioScorer.seedQueryOf(query)?.takeIf { it.isNotEmpty() }
+                ?.let { BrowseTree.voiceTracks(it, data).firstOrNull() }
+                ?.let { return playRadio(it) }
+            val match = withContext(Dispatchers.Default) { BrowseTree.voiceMatch(query, data, title, artist, album) }
+            if (match.song && match.ids.isNotEmpty()) {
+                android.util.Log.i(TAG, "voice \"$query\": song ${match.ids.first()}, starting radio")
+                val radio = playRadio(match.ids.first())
+                if (radio.mediaItems.isNotEmpty()) return radio
+            }
+            val items = match.ids.mapNotNull { resolveItem(QueueItems.placeholder(QueueItems.newEntryId(), it)) }
             android.util.Log.i(TAG, "voice \"$query\": ${items.size} tracks")
             return MediaSession.MediaItemsWithStartPosition(items, if (items.isEmpty()) C.INDEX_UNSET else 0, 0L)
         }

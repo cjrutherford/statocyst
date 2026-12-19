@@ -81,6 +81,17 @@ class RadioScorerTest {
     }
 
     @Test
+    fun genericRequestsStartARadio() {
+        for (q in listOf("", "play", "play music", "Play some music", "play music on Statocyst", "shuffle my music",
+            "play radio", "start a radio station", "play something", "music")) {
+            assertTrue(q, RadioScorer.isGenericRequest(q))
+        }
+        for (q in listOf("Cochise", "play Cochise", "music by Audioslave", "songs like Cochise", "play radio for Cochise")) {
+            assertFalse(q, RadioScorer.isGenericRequest(q))
+        }
+    }
+
+    @Test
     fun hugeLibraryByOneArtistStaysFastAndRespectsTheLimit() {
         val seed = t("seed", "Solo", genre = "Rock")
         val lib = listOf(seed) + (1..20_000).map { t("s$it", "Solo", genre = "Rock") } +

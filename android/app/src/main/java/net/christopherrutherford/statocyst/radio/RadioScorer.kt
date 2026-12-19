@@ -30,6 +30,15 @@ object RadioScorer {
     fun seedQueryOf(query: String): String? =
         PHRASE.find(query.trim())?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }?.trim()?.takeIf { it.isNotEmpty() && !it.equals("play", true) && !it.equals("start", true) }
 
+    /** "play music", "play some songs", "play radio": nothing specific named, so a radio is started. */
+    private val GENERIC = Regex(
+        "^(?:please\\s+)?(?:(?:play|start|put on|shuffle)(?:\\s+|$))?(?:(?:some|any|my|a)\\s+)?(?:music|songs?|tunes|something|anything|radio(?:\\s+station)?|station)?(?:\\s*on statocyst)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a voice request names nothing to play ("play music"), including an empty query. */
+    fun isGenericRequest(query: String): Boolean = GENERIC.matches(norm(query))
+
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     private fun norm(text: String?): String =
