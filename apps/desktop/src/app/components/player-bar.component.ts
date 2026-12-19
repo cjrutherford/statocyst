@@ -50,19 +50,17 @@ import { formatDuration } from '../core/format';
           <span class="player__artist">
             {{ track()?.artist ?? (podcastMode() ? 'Pick an episode' : 'Pick a track from your library') }}
           </span>
-          @if (podcastMode()) {
-            <span class="player__podcast-tag">{{ isVideo() ? 'Video' : 'Podcast' }} · {{ rate() }}×</span>
+          @if (podcastMode() || stateLabel()) {
+            <span class="player__tagline">
+              @if (podcastMode()) {
+                <span class="player__podcast-tag">{{ isVideo() ? 'Video' : 'Podcast' }} · {{ rate() }}×</span>
+              }
+              @if (stateLabel(); as label) {
+                <span class="player__state" [class.player__state--waiting]="state() === 'waiting-network'" [class.player__state--error]="state() === 'error'">{{ label }}</span>
+              }
+            </span>
           }
         </span>
-        @if (state() === 'buffering') {
-          <span class="player__state">Buffering</span>
-        }
-        @if (state() === 'waiting-network') {
-          <span class="player__state player__state--waiting">Reconnecting…</span>
-        }
-        @if (state() === 'error') {
-          <span class="player__state player__state--error">Playback error</span>
-        }
         <sc-icon name="up" class="player__expand" />
       </button>
 
@@ -169,19 +167,21 @@ import { formatDuration } from '../core/format';
 
         <div class="player__seek">
           <span class="player__time">{{ formatDuration(displayPosition()) }}</span>
-          <input
-            class="range range--seek"
-            type="range"
-            min="0"
-            [max]="displayDuration()"
-            step="250"
-            [value]="displayPosition()"
-            [style.--progress]="progressPercent() + '%'"
-            [disabled]="!track()"
-            aria-label="Seek position"
-            (input)="onSeekInput($event)"
-            (change)="onSeekCommit($event)"
-          />
+          <span class="seek-wave player__seekwrap" [style.--progress]="progressPercent() + '%'">
+            <input
+              class="range range--seek"
+              type="range"
+              min="0"
+              [max]="displayDuration()"
+              step="250"
+              [value]="displayPosition()"
+              [style.--progress]="progressPercent() + '%'"
+              [disabled]="!track()"
+              aria-label="Seek position"
+              (input)="onSeekInput($event)"
+              (change)="onSeekCommit($event)"
+            />
+          </span>
           <span class="player__time">{{ formatDuration(displayDuration()) }}</span>
         </div>
       </div>
@@ -304,12 +304,22 @@ import { formatDuration } from '../core/format';
         cursor: default;
       }
       .player__track:not(:disabled):hover {
-        background: rgba(56, 225, 255, 0.06);
+        background: color-mix(in srgb, var(--cyan) 06%, transparent);
       }
       .player__meta {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 2px;
+        flex: 1 1 0;
         min-width: 0;
+      }
+      .player__tagline {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
       }
       .player__title {
         font-weight: 600;
@@ -326,6 +336,7 @@ import { formatDuration } from '../core/format';
         text-overflow: ellipsis;
       }
       .player__podcast-tag {
+        flex: 0 0 auto;
         color: var(--cyan);
         font-size: 0.66rem;
         letter-spacing: 0.08em;
@@ -351,9 +362,11 @@ import { formatDuration } from '../core/format';
         border-color: var(--cyan);
       }
       .player__state {
-        margin-left: auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: 0.64rem;
-        letter-spacing: 0.14em;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--cyan);
       }
@@ -372,6 +385,7 @@ import { formatDuration } from '../core/format';
       .player__transport {
         display: grid;
         gap: 6px;
+        flex: none;
       }
       .player__controls {
         display: flex;
@@ -411,7 +425,7 @@ import { formatDuration } from '../core/format';
         position: absolute;
         inset: 0;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         pointer-events: none;
       }
@@ -486,10 +500,49 @@ import { formatDuration } from '../core/format';
         background: transparent;
         cursor: pointer;
       }
-      .range--seek {
+      .player__seekwrap {
         flex: 1;
         min-width: 80px;
       }
+      .range--seek {
+        flex: 1;
+        min-width: 0;
+      }
+      /* Water ripple that trails the filled part of the seek bar. */
+      .seek-wave {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .seek-wave > .range {
+        width: 100%;
+      }
+      .seek-wave::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: calc(var(--progress, 0%) - 28px);
+        width: 28px;
+        height: 8px;
+        margin-top: -4px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, var(--water-wave));
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        animation: seek-wave 1.8s linear infinite;
+      }
+      @keyframes seek-wave {
+        to {
+          -webkit-mask-position: -24px 0;
+          mask-position: -24px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .seek-wave::after {
+          animation: none;
+        }
+      }
+
       .range--volume {
         width: 88px;
       }
@@ -510,8 +563,8 @@ import { formatDuration } from '../core/format';
         margin-top: -4px;
         border-radius: 50%;
         background: var(--pearl);
-        border: 1px solid rgba(56, 225, 255, 0.8);
-        box-shadow: 0 0 12px rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 8%, transparent);
+        box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         transition: opacity 120ms ease;
       }
@@ -607,6 +660,23 @@ import { formatDuration } from '../core/format';
         .player__track {
           grid-area: track;
           touch-action: none;
+          gap: 10px;
+          padding: 2px;
+        }
+        /* Keep the transport tight so the title gets the width it needs. */
+        .player__art,
+        .player__video {
+          width: 48px;
+          height: 48px;
+        }
+        .player__art ::ng-deep .art {
+          width: 48px;
+        }
+        .player__controls {
+          gap: 0;
+        }
+        .player__controls .icon-btn {
+          min-width: 40px;
         }
         .player__transport {
           grid-area: transport;
@@ -628,9 +698,27 @@ import { formatDuration } from '../core/format';
           background: var(--line);
         }
         .player__hairline span {
+          position: relative;
           display: block;
           height: 100%;
           background: var(--np-accent);
+        }
+        .player__hairline span::after {
+          content: '';
+          position: absolute;
+          right: 0;
+          top: -3px;
+          width: 28px;
+          height: 8px;
+          background: linear-gradient(90deg, transparent, var(--water-wave));
+          -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+          animation: seek-wave 1.8s linear infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .player__hairline span::after {
+            animation: none;
+          }
         }
         .player__queue {
           display: inline-grid;
@@ -679,10 +767,10 @@ export class PlayerBarComponent {
   private suppressClick = false;
 
   protected readonly podcastMode = computed(() => {
-    // The active track is authoritative; the podcast store's active flag can
-    // lag after switching back to music. The track also tells the bar which
-    // player owns it, so a podcast opens the podcast screen, never music.
-    const track = this.playback.track();
+    // The music store's track is authoritative only while that store owns the
+    // player; once a podcast takes over it is told it is inactive.
+    const music = this.playback.snapshot();
+    const track = music.active ? music.track : null;
     if (track) return track.mediaKind === 'podcast' || track.sourceKind === 'podcast';
     return this.podcastPlayback.active();
   });
@@ -697,6 +785,18 @@ export class PlayerBarComponent {
       ? this.podcastPlayback.snapshot().state
       : this.playback.snapshot().state,
   );
+  protected readonly stateLabel = computed(() => {
+    switch (this.state()) {
+      case 'buffering':
+        return 'Buffering';
+      case 'waiting-network':
+        return 'Reconnecting…';
+      case 'error':
+        return 'Playback error';
+      default:
+        return null;
+    }
+  });
   protected readonly isPlaying = computed(() =>
     this.podcastMode() && this.podcastReady()
       ? this.podcastPlayback.isPlaying()

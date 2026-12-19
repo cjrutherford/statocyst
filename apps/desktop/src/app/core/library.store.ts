@@ -1,7 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import type { ImportProgress, ImportSummary, LibraryStats, Track } from '@statocyst/contracts';
 import { bridge, bridgeAvailable } from './bridge';
-import { PlaybackStore } from './playback.store';
 import { ToastStore } from './toast.store';
 
 const EMPTY_STATS: LibraryStats = {
@@ -15,7 +14,6 @@ const EMPTY_STATS: LibraryStats = {
 @Injectable({ providedIn: 'root' })
 export class LibraryStore {
   private readonly toasts = inject(ToastStore);
-  private readonly playback = inject(PlaybackStore);
 
   readonly tracks = signal<Track[]>([]);
   readonly stats = signal<LibraryStats>({ ...EMPTY_STATS });
@@ -29,6 +27,7 @@ export class LibraryStore {
     this.lastImport.set(null);
   }
 
+  private changeListening = false;
   private importProgressUnsubscribe: (() => void) | null = null;
 
   /** Hidden duplicate id -> id of the row shown in its place. */
@@ -81,6 +80,10 @@ export class LibraryStore {
       const tracks = await bridge().library.listTracks();
       this.tracks.set(tracks);
       this.loaded.set(true);
+      if (!this.changeListening && typeof window !== 'undefined') {
+        this.changeListening = true;
+        window.addEventListener('statocyst:library-changed', () => void this.refresh());
+      }
       if (typeof performance !== 'undefined') performance.mark('statocyst:library-ready');
       // Counts are decorative and can land after the first paint.
       void bridge()
@@ -224,9 +227,7 @@ export class LibraryStore {
         `Imported ${summary.imported} track${summary.imported === 1 ? '' : 's'}`,
         detailParts.join(' · ') || undefined,
       );
-      if (this.playback.queue().entries.length === 0) {
-        await this.playback.enqueue(summary.tracks.map((track) => track.id));
-      }
+      // Importing never touches the queue: the user picks what to play.
       return;
     }
     if (summary.rejected.length > 0) {

@@ -119,7 +119,7 @@ import { IconComponent } from './icon.component';
       .dls__bar {
         height: 6px;
         border-radius: 999px;
-        background: rgba(148, 197, 255, 0.16);
+        background: color-mix(in srgb, var(--text) 16%, transparent);
         overflow: hidden;
       }
       .dls__bar span {

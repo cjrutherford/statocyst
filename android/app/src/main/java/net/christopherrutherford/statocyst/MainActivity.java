@@ -85,7 +85,7 @@ public class MainActivity extends BridgeActivity {
         // A static app shell does not need the overscroll glow, and painting the
         // WebView background avoids a white flash between frames.
         wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        wv.setBackgroundColor(0xFF050A18);
+        wv.setBackgroundColor(0xFF07131D);
     }
 
     /**

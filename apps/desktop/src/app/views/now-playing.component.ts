@@ -113,6 +113,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
             </div>
             <sc-artwork [track]="track" size="hero" />
             <div class="stage__pearl" aria-hidden="true"></div>
+            <div class="stage__surface" aria-hidden="true"></div>
           </div>
           }
 
@@ -164,18 +165,20 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
 
             <div class="seek">
               <span class="time">{{ formatDuration(displayPosition()) }}</span>
-              <input
-                class="range"
-                type="range"
-                min="0"
-                [max]="displayDuration()"
-                step="250"
-                [value]="displayPosition()"
-                [style.--progress]="progressPercent() + '%'"
-                aria-label="Seek position"
-                (input)="onSeekInput($event)"
-                (change)="onSeekCommit($event)"
-              />
+              <span class="seek-wave" [style.--progress]="progressPercent() + '%'">
+                <input
+                  class="range"
+                  type="range"
+                  min="0"
+                  [max]="displayDuration()"
+                  step="250"
+                  [value]="displayPosition()"
+                  [style.--progress]="progressPercent() + '%'"
+                  aria-label="Seek position"
+                  (input)="onSeekInput($event)"
+                  (change)="onSeekCommit($event)"
+                />
+              </span>
               <span class="time">{{ formatDuration(displayDuration()) }}</span>
             </div>
 
@@ -377,7 +380,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
       }
       .view {
         --np-accent: var(--np-accent-d, var(--cyan));
-        --np-glow: var(--np-glow-v, rgba(56, 225, 255, 0.34));
+        --np-glow: var(--np-glow-v, color-mix(in srgb, var(--cyan) 34%, transparent));
         transition: transform 180ms ease, --np-accent 360ms ease, --np-glow 360ms ease;
         display: grid;
         gap: clamp(24px, 3vw, 40px);
@@ -537,6 +540,49 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         border-radius: 18px;
         box-shadow: 0 16px 40px rgba(0, 12, 18, 0.22);
       }
+      /* Water surface rippling along the artwork's bottom edge. */
+      .stage__surface {
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 14px;
+        border-radius: 0 0 18px 18px;
+        pointer-events: none;
+        background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--aqua) 10%, transparent),
+          color-mix(in srgb, var(--cyan) 38%, transparent)
+        );
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath d='M0 7 Q15 0 30 7 T60 7 T90 7 T120 7 V14 H0 Z' fill='%23000'/%3E%3C/svg%3E") 0 0 / 120px 14px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath d='M0 7 Q15 0 30 7 T60 7 T90 7 T120 7 V14 H0 Z' fill='%23000'/%3E%3C/svg%3E") 0 0 / 120px 14px repeat-x;
+        animation: surface-drift 7s linear infinite;
+      }
+      .stage__surface::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(100deg, transparent 30%, var(--water-ripple) 50%, transparent 70%);
+        background-size: 200% 100%;
+        animation: surface-shimmer 5s ease-in-out infinite;
+      }
+      @keyframes surface-drift {
+        to {
+          -webkit-mask-position: -120px 0;
+          mask-position: -120px 0;
+        }
+      }
+      @keyframes surface-shimmer {
+        0%, 100% { background-position: 100% 0; }
+        50% { background-position: 0 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stage__surface,
+        .stage__surface::after {
+          animation: none;
+        }
+      }
       .stage__pearl {
         position: absolute;
         inset: 12% 12% auto;
@@ -612,13 +658,13 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         position: relative;
         cursor: pointer;
         color: var(--cyan);
-        border: 1px solid rgba(56, 225, 255, 0.34);
-        background: rgba(56, 225, 255, 0.08);
+        border: 1px solid color-mix(in srgb, var(--cyan) 34%, transparent);
+        background: color-mix(in srgb, var(--cyan) 8%, transparent);
         transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
       }
       .dl-pill:hover:not(:disabled) {
-        border-color: rgba(56, 225, 255, 0.58);
-        background: rgba(56, 225, 255, 0.14);
+        border-color: color-mix(in srgb, var(--cyan) 58%, transparent);
+        background: color-mix(in srgb, var(--cyan) 14%, transparent);
       }
       .dl-pill.is-done {
         color: var(--success);
@@ -689,14 +735,50 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         background: transparent;
         cursor: pointer;
       }
+
+      /* Water ripple that trails the filled part of the seek bar. */
+      .seek-wave {
+        position: relative;
+        display: flex;
+        flex: 1;
+        align-items: center;
+      }
+      .seek-wave > .range {
+        width: 100%;
+      }
+      .seek-wave::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: calc(var(--progress, 0%) - 28px);
+        width: 28px;
+        height: 8px;
+        margin-top: -4px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, var(--water-wave));
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0.5 12 4 T24 4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 24px 8px repeat-x;
+        animation: seek-wave 1.8s linear infinite;
+      }
+      @keyframes seek-wave {
+        to {
+          -webkit-mask-position: -24px 0;
+          mask-position: -24px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .seek-wave::after {
+          animation: none;
+        }
+      }
       .range::-webkit-slider-runnable-track {
         height: 5px;
         border-radius: 999px;
         background: linear-gradient(
           90deg,
           var(--np-accent),
-          var(--violet) var(--progress, 0%),
-          rgba(148, 197, 255, 0.16) var(--progress, 0%)
+          var(--aqua) var(--progress, 0%),
+          color-mix(in srgb, var(--text) 16%, transparent) var(--progress, 0%)
         );
       }
       .range::-webkit-slider-thumb {
@@ -841,7 +923,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         position: absolute;
         inset: 0;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         pointer-events: none;
       }
@@ -970,8 +1052,8 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         font-size: 1.1rem;
       }
       .upnext__item:hover {
-        background: rgba(56, 225, 255, 0.06);
-        border-color: rgba(56, 225, 255, 0.16);
+        background: color-mix(in srgb, var(--cyan) 6%, transparent);
+        border-color: color-mix(in srgb, var(--cyan) 16%, transparent);
       }
       .upnext__text {
         display: grid;
@@ -1013,13 +1095,13 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         display: grid;
         place-items: center;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.2);
-        box-shadow: 0 0 60px rgba(56, 225, 255, 0.12) inset;
+        border: 1px solid color-mix(in srgb, var(--cyan) 20%, transparent);
+        box-shadow: 0 0 60px color-mix(in srgb, var(--cyan) 12%, transparent) inset;
       }
       .empty__orb img {
         width: 96px;
         opacity: 0.75;
-        filter: drop-shadow(0 0 20px rgba(56, 225, 255, 0.35));
+        filter: drop-shadow(0 0 20px color-mix(in srgb, var(--cyan) 35%, transparent));
       }
       .empty h2 {
         margin: 0;

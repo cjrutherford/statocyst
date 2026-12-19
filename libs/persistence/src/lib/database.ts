@@ -1143,6 +1143,13 @@ export class StatocystDatabase {
     });
   }
 
+  async setArtworkPath(id: string, artworkPath: string): Promise<void> {
+    await this.client.execute({
+      sql: 'UPDATE media_item SET artwork_path = ?, updated_at = ? WHERE id = ?',
+      args: [artworkPath, new Date().toISOString(), id],
+    });
+  }
+
   async markPlayed(id: string): Promise<void> {
     const now = new Date().toISOString();
     await this.client.execute({

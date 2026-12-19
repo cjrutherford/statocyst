@@ -425,6 +425,9 @@ async function startServices(): Promise<IpcContext> {
   void library.refreshMissing().catch((error) => {
     logger.warn('library.missing.refresh-failed', { error });
   });
+  void library.backfillArtwork().catch((error) => {
+    logger.warn('library.art-backfill.failed', { error });
+  });
 
   return context;
 }

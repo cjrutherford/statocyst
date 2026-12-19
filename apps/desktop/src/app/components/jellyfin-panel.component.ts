@@ -366,8 +366,8 @@ import { isWebPlatform } from '../core/bridge';
       }
       .server-form input:focus {
         outline: none;
-        border-color: rgba(56, 225, 255, 0.5);
-        box-shadow: 0 0 0 3px rgba(56, 225, 255, 0.12);
+        border-color: color-mix(in srgb, var(--cyan) 50%, transparent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 12%, transparent);
       }
       .field {
         display: grid;
@@ -460,8 +460,8 @@ import { isWebPlatform } from '../core/bridge';
         align-items: center;
         gap: 12px;
         flex-wrap: wrap;
-        border: 1px solid rgba(56, 225, 255, 0.22);
-        background: rgba(56, 225, 255, 0.05);
+        border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
+        background: color-mix(in srgb, var(--cyan) 5%, transparent);
         border-radius: 12px;
         padding: 12px 16px;
         margin-top: 4px;
@@ -563,7 +563,7 @@ import { isWebPlatform } from '../core/bridge';
       }
       .relay button:focus-visible,
       .relay input:focus-visible {
-        outline: 2px solid var(--accent, #38e1ff);
+        outline: 2px solid var(--accent, var(--cyan));
         outline-offset: 2px;
       }
       .relay .btn {

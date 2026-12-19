@@ -451,7 +451,7 @@ class PlaybackService : MediaLibraryService() {
         )
         librarySession = MediaLibraryService.MediaLibrarySession.Builder(
             this,
-            player,
+            NavigationPlayer(player),
             LibrarySessionCallback(),
         )
             .setSessionActivity(sessionActivity)
@@ -1237,7 +1237,18 @@ class PlaybackService : MediaLibraryService() {
                 val artist = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST).orEmpty().trim()
                 val album = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM).orEmpty().trim()
                 if (meta.searchQuery != null || title.isNotEmpty() || artist.isNotEmpty() || album.isNotEmpty()) {
-                    return future("voice") { playFromVoice(meta.searchQuery.orEmpty(), title, artist, album) }
+                    val query = meta.searchQuery.orEmpty()
+                    return future("voice") {
+                        val result = playFromVoice(query, title, artist, album)
+                        if (result.mediaItems.isEmpty()) {
+                            // Nothing matched: report it, but fail the request instead of returning an
+                            // empty list, which Media3 would apply as "clear the queue".
+                            val requested = VoiceFeedback.requestedOf(query, title, artist, album)
+                            mediaSession.sendError(controller, VoiceFeedback.noMatchError(requested))
+                            throw VoiceNoMatchException(VoiceFeedback.notFoundMessage(requested))
+                        }
+                        result
+                    }
                 }
             }
             val radioSeed = only?.mediaId?.let(BrowseIds::radioSeed)

@@ -101,6 +101,7 @@ interface NativePlayerState {
   mediaForm?: 'audio' | 'video';
   presentation?: 'audio-only' | 'video';
   videoAvailable?: boolean;
+  upcoming?: string[] | null;
 }
 
 interface NativeSessionInfo {
@@ -113,6 +114,8 @@ interface NativeSessionInfo {
 interface NativePlayerQueue {
   entries: Array<{ entryId: string; trackId: string }>;
   currentEntryId: string | null;
+  /** Entry ids after the current one in shuffled play order; null when not shuffling. */
+  upcoming?: string[] | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -129,6 +132,9 @@ export class CapacitorBridge {
     podcast: createQueue(),
   };
   private activeContext: PlaybackContext = 'music';
+  private contextSwitching = 0;
+  /** Track the player was on when a switch left its context; native may keep reporting it briefly. */
+  private staleTrackId: string | null = null;
   private contextPositions: Record<PlaybackContext, { positionMs: number; durationMs: number }> = {
     music: { positionMs: 0, durationMs: 0 },
     podcast: { positionMs: 0, durationMs: 0 },
@@ -205,6 +211,9 @@ export class CapacitorBridge {
         currentPath: raw['currentPath'] == null ? null : String(raw['currentPath']),
       };
       for (const listener of this.importListeners) listener(progress);
+    });
+    void plugin.addListener('libraryChanged', () => {
+      window.dispatchEvent(new CustomEvent('statocyst:library-changed'));
     });
     void plugin.addListener('cacheChanged', () => {
       for (const listener of this.cacheListeners) listener();
@@ -307,14 +316,9 @@ export class CapacitorBridge {
     this.nativePlayback = true;
     void plugin.addListener('playerState', (raw: NativePlayerState) => this.adoptNativeState(raw));
     void plugin.addListener('playerQueue', (raw: NativePlayerQueue) => this.adoptNativeQueue(raw));
-    void plugin.addListener('playerPosition', (raw: { positionMs: number; durationMs: number }) => {
-      this.snapshot = {
-        ...this.snapshot,
-        positionMs: raw.positionMs,
-        durationMs: raw.durationMs || this.snapshot.durationMs,
-      };
-      this.emitPosition();
-    });
+    void plugin.addListener('playerPosition', (raw: { positionMs: number; durationMs: number }) =>
+      this.adoptNativePosition(raw),
+    );
     try {
       const initial = await plugin.getPlaybackState();
       this.adoptNativeQueue(initial.queue);
@@ -324,17 +328,104 @@ export class CapacitorBridge {
     }
   }
 
+  /**
+   * The native ticker only runs while the player is really playing, so a
+   * position tick proves playback. If a state event was missed or reordered the
+   * UI would otherwise sit on "Buffering" forever while the position advances.
+   */
+  private adoptNativePosition(raw: { positionMs: number; durationMs: number }): void {
+    const recovered = this.snapshot.state === 'buffering';
+    this.snapshot = {
+      ...this.snapshot,
+      state: recovered ? 'playing' : this.snapshot.state,
+      positionMs: raw.positionMs,
+      durationMs: raw.durationMs || this.snapshot.durationMs,
+    };
+    if (recovered) this.emitState();
+    this.emitPosition();
+  }
+
+  /**
+   * The native player is shared by both contexts. When a restart or an
+   * external controller started a podcast while the renderer still believed
+   * music was active, state events carried the wrong context and the podcast
+   * store dropped them. The playing track decides the context.
+   *
+   * Returns false when the event is stale and must be ignored: while a proper
+   * context switch is in flight, and shortly after it, native still reports
+   * the outgoing track. Those events carry an entry of the outgoing queue, so
+   * they are told apart from a genuine external start by the entry id.
+   */
+  private alignContextWithTrack(
+    trackId: string | null | undefined,
+    entryId?: string | null,
+  ): boolean {
+    if (!trackId) return true;
+    const known = this.tracks.get(trackId);
+    if (!known) return true;
+    const isPodcast = this.isPodcastTrack(known);
+    if (isPodcast === (this.activeContext === 'podcast')) return true;
+    if (this.contextSwitching > 0) return false;
+    // A genuine external start plays an entry of the queue native last
+    // reported; a late event from before an explicit switch does not.
+    const inQueue = !entryId || this.queue.entries.some((entry) => entry.entryId === entryId);
+    if (!inQueue || (trackId === this.staleTrackId && !entryId)) return false;
+    this.staleTrackId = null;
+    // Native already plays the track, so unlike switchContext nothing is pushed
+    // back to it. The queue native reported moves to the incoming context, the
+    // outgoing one keeps only its own kind, and its store learns it is inactive.
+    const outgoing = this.activeContext;
+    const target: PlaybackContext = isPodcast ? 'podcast' : 'music';
+    const nativeQueue = this.queue;
+    this.contextPositions[outgoing] = {
+      positionMs: this.snapshot.positionMs,
+      durationMs: this.snapshot.durationMs,
+    };
+    this.activeContext = target;
+    if (entryId && !this.queue.entries.some((entry) => entry.entryId === entryId)) {
+      this.contexts[target] = { ...nativeQueue, entries: [...nativeQueue.entries] };
+    }
+    this.contexts[outgoing] = this.withoutForeignEntries(this.contexts[outgoing], outgoing);
+    this.emitEvent({ type: 'stateChanged', snapshot: this.snapshotOf(outgoing) });
+    this.emitQueue(outgoing);
+    this.emitQueue(target);
+    void this.persistQueue();
+    return true;
+  }
+
+  private isPodcastTrack(track: { mediaKind?: string; sourceKind?: string }): boolean {
+    return track.mediaKind === 'podcast' || track.sourceKind === 'podcast';
+  }
+
+  /** Drops entries whose known track belongs to the other context. */
+  private withoutForeignEntries(queue: QueueModel, context: PlaybackContext): QueueModel {
+    const entries = queue.entries.filter((entry) => {
+      const track = this.tracks.get(entry.trackId);
+      return !track || this.isPodcastTrack(track) === (context === 'podcast');
+    });
+    const keepsCurrent = entries.some((entry) => entry.entryId === queue.currentEntryId);
+    return {
+      ...queue,
+      entries,
+      currentEntryId: keepsCurrent ? queue.currentEntryId : null,
+      shuffleRemaining: (queue.shuffleRemaining ?? []).filter((id) =>
+        entries.some((entry) => entry.entryId === id),
+      ),
+    };
+  }
+
   private adoptNativeQueue(raw: NativePlayerQueue): void {
     this.queue = {
       ...this.queue,
       entries: (raw.entries ?? []).map((entry) => ({ entryId: entry.entryId, trackId: entry.trackId })),
       currentEntryId: raw.currentEntryId ?? null,
-      shuffleRemaining: [],
+      shuffleRemaining: raw.upcoming ?? [],
     };
     this.emitQueue();
   }
 
   private adoptNativeState(raw: NativePlayerState): void {
+    if (!this.alignContextWithTrack(raw.trackId, raw.entryId)) return;
     const track = raw.trackId ? (this.tracks.get(raw.trackId) ?? null) : null;
     const previousEntryId = this.snapshot.currentEntryId;
     const entryId = raw.entryId ?? null;
@@ -361,6 +452,14 @@ export class CapacitorBridge {
       track,
     };
     this.emitState();
+    if (raw.upcoming !== undefined) {
+      const upcoming = raw.upcoming ?? [];
+      const previous = this.queue.shuffleRemaining;
+      if (upcoming.length !== previous.length || upcoming.some((id, i) => id !== previous[i])) {
+        this.queue = { ...this.queue, shuffleRemaining: upcoming };
+        this.emitQueue();
+      }
+    }
     // Native hosts do not send a separate trackChanged event. Surface a real
     // playing/buffering transition so listening history and Now Playing can
     // react before the library is reloaded.
@@ -692,6 +791,7 @@ export class CapacitorBridge {
       repeat: queue.repeat,
       context,
       active: context === this.activeContext,
+      ...(queue.shuffle ? { upcomingEntryIds: [...queue.shuffleRemaining] } : {}),
     };
   }
 
@@ -873,7 +973,17 @@ export class CapacitorBridge {
 
   private async switchContext(target: PlaybackContext): Promise<void> {
     if (target === this.activeContext) return;
+    this.contextSwitching += 1;
+    try {
+      await this.performContextSwitch(target);
+    } finally {
+      this.contextSwitching -= 1;
+    }
+  }
+
+  private async performContextSwitch(target: PlaybackContext): Promise<void> {
     const outgoing = this.activeContext;
+    this.staleTrackId = target === 'music' ? (this.snapshot.track?.id ?? null) : null;
     this.contextPositions[outgoing] = {
       positionMs: this.snapshot.positionMs,
       durationMs: this.snapshot.durationMs,
@@ -905,6 +1015,9 @@ export class CapacitorBridge {
       });
     }
     void this.persistQueue();
+    // The other context's store filters events by context, so it only learns it
+    // lost the player from an explicit inactive snapshot.
+    this.emitEvent({ type: 'stateChanged', snapshot: this.snapshotOf(outgoing) });
     this.emitState();
     this.emitQueue(target);
   }
@@ -1364,12 +1477,15 @@ export class CapacitorBridge {
   }
 
   playback = {
-    getSnapshot: async () => this.snapshotOf(),
-    getQueue: async () => {
+    getSnapshot: async (context?: PlaybackContext) => this.snapshotOf(context),
+    getQueue: async (context?: PlaybackContext) => {
       await this.queueReady;
-      return this.queueOf();
+      return this.queueOf(context);
     },
-    command: async (command: PlaybackCommand) => this.applyCommand(command),
+    // Both contexts share one native player; the context decides whether the
+    // command first swaps the native queue (podcast <-> music).
+    command: async (command: PlaybackCommand, context: PlaybackContext = 'music') =>
+      this.command(command, context),
     onEvent: (listener: (event: PlaybackEvent) => void) => {
       this.eventListeners.add(listener);
       return () => this.eventListeners.delete(listener);

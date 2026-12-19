@@ -120,6 +120,11 @@ export interface QueueSnapshot {
   repeat: RepeatMode;
   context: PlaybackContext;
   active: boolean;
+  /**
+   * With shuffle on: entry ids that will play after the current one, in play
+   * order. Absent when the host cannot tell; consumers fall back to queue order.
+   */
+  upcomingEntryIds?: string[];
 }
 
 export interface PlaybackSnapshot {

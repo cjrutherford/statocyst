@@ -1,10 +1,11 @@
-import { access, mkdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ImportProgress, ImportRejection, ImportSummary, LibraryStats, Track, TrackLyrics } from '@statocyst/contracts';
 import type { StatocystDatabase, StoredTrack } from '@statocyst/persistence';
 import { pathIsInside, readLyrics, scanPaths, type ScanResult } from '@statocyst/media-library';
 import type { Logger } from './logger';
+import { needsArtBackfill } from './art-backfill';
 
 export interface LibraryServiceOptions {
   database: StatocystDatabase;
@@ -270,6 +271,42 @@ export class LibraryService {
       this.options.onChanged?.('missing');
     }
     return changed;
+  }
+
+  /**
+   * Fills in cover art (embedded, then folder image) for existing local tracks that were
+   * catalogued without it. Each track is tried once; the tried ids persist beside the art.
+   */
+  async backfillArtwork(): Promise<number> {
+    const triedFile = join(this.options.artworkDirectory, '.backfill-tried.json');
+    const tried = new Set<string>(
+      await readFile(triedFile, 'utf8').then((raw) => JSON.parse(raw) as string[], () => []),
+    );
+    const todo = (await this.database.listTracks()).filter((track) => needsArtBackfill(track, tried));
+    if (todo.length === 0) return 0;
+    await mkdir(this.options.artworkDirectory, { recursive: true });
+    let updated = 0;
+    for (const track of todo) {
+      try {
+        const scan = await scanPaths([track.path], { platform: process.platform });
+        const artwork = scan.tracks[0]?.artwork;
+        if (artwork) {
+          const target = join(this.options.artworkDirectory, `${track.id}.${artwork.extension}`);
+          await writeFile(target, artwork.data);
+          await this.database.setArtworkPath(track.id, target);
+          updated += 1;
+        }
+      } catch (error) {
+        this.options.logger.warn('library.art-backfill.failed', { path: track.path, error });
+      }
+      tried.add(track.id);
+    }
+    await writeFile(triedFile, JSON.stringify([...tried]));
+    if (updated > 0) {
+      this.options.logger.info('library.art-backfill.done', { updated });
+      this.options.onChanged?.('artwork');
+    }
+    return updated;
   }
 
   private emptySummary(cancelled: boolean, rejected: ImportRejection[]): ImportSummary {

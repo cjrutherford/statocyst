@@ -818,10 +818,17 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         border-radius: 14px;
         border: 1px solid var(--line);
         background: var(--surface-1);
-        flex-wrap: wrap;
+        /* One horizontally scrollable row instead of an uneven wrap on phones. */
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
+      }
+      .tabs::-webkit-scrollbar {
+        display: none;
       }
       .tab {
-        flex: 1 1 auto;
+        flex: 1 0 auto;
         justify-content: center;
         display: inline-flex;
         align-items: center;
@@ -842,9 +849,9 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         color: var(--text);
       }
       .tab.is-active {
-        background: linear-gradient(140deg, rgba(56, 225, 255, 0.24), rgba(167, 139, 250, 0.24));
+        background: linear-gradient(140deg, color-mix(in srgb, var(--cyan) 24%, transparent), color-mix(in srgb, var(--violet) 24%, transparent));
         color: var(--text);
-        box-shadow: inset 0 0 0 1px rgba(56, 225, 255, 0.3);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 30%, transparent);
       }
       .segmented {
         display: inline-flex;
@@ -870,9 +877,9 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         color: var(--text);
       }
       .segmented button.is-active {
-        background: linear-gradient(140deg, rgba(56, 225, 255, 0.24), rgba(167, 139, 250, 0.24));
+        background: linear-gradient(140deg, color-mix(in srgb, var(--cyan) 24%, transparent), color-mix(in srgb, var(--violet) 24%, transparent));
         color: var(--text);
-        box-shadow: inset 0 0 0 1px rgba(56, 225, 255, 0.3);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 30%, transparent);
       }
       .access-row {
         display: flex;
@@ -903,7 +910,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         justify-content: space-between;
         gap: 12px;
         font-size: 0.82rem;
-        border-bottom: 1px dashed rgba(148, 197, 255, 0.1);
+        border-bottom: 1px dashed color-mix(in srgb, var(--text) 10%, transparent);
         padding-bottom: 7px;
       }
       .shortcuts div:last-child {
@@ -924,7 +931,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         padding: 2px 7px;
         border-radius: 6px;
         border: 1px solid var(--line);
-        background: rgba(148, 197, 255, 0.08);
+        background: color-mix(in srgb, var(--text) 8%, transparent);
         color: var(--text);
       }
       .health {
@@ -956,7 +963,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         display: grid;
         gap: 2px;
         padding: 8px 0;
-        border-bottom: 1px dashed rgba(148, 197, 255, 0.08);
+        border-bottom: 1px dashed color-mix(in srgb, var(--text) 8%, transparent);
       }
       .facts dt {
         font-size: 0.64rem;
@@ -1091,7 +1098,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         align-items: center;
         gap: 12px;
         padding: 9px 0;
-        border-bottom: 1px dashed rgba(148, 197, 255, 0.1);
+        border-bottom: 1px dashed color-mix(in srgb, var(--text) 10%, transparent);
       }
       .dl-list li:last-child {
         border-bottom: 0;

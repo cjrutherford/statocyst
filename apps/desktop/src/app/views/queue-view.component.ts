@@ -16,7 +16,9 @@ import {
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { PlaybackStore } from '../core/playback.store';
+import { NavigationStore } from '../core/navigation.store';
 import { DialogService } from '../core/dialog.service';
+import { shuffledPlayOrder } from '../core/up-next';
 import { formatDuration, formatLongDuration, pluralize } from '../core/format';
 
 @Component({
@@ -28,7 +30,9 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
     <section class="view" aria-labelledby="queue-heading">
       <header class="view__head">
         <div>
-          <button type="button" class="btn btn--quiet" aria-label="Back" (click)="goBack.emit()">← Back</button>
+          @if (navigation.openedFromNow()) {
+            <button type="button" class="btn btn--quiet" aria-label="Back" (click)="goBack.emit()">← Back</button>
+          }
           <p class="eyebrow">Session queue</p>
           <h1 id="queue-heading">Queue</h1>
           <p class="lede">
@@ -73,11 +77,15 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
           <span class="dot">·</span>
           <span>{{ playback.currentIndex() + 1 }} current</span>
         }
+        @if (playback.snapshot().shuffle) {
+          <span class="dot">·</span>
+          <span class="shuffled-label">Shuffled order</span>
+        }
       </div>
 
       @if (!active()) {
         <!-- Hidden views stay mounted; render no rows until the queue is the active destination. -->
-      } @else if (playback.queue().entries.length === 0) {
+      } @else if (rows().length === 0) {
         <div class="empty">
           <sc-icon name="queue" />
           <h2>The queue is empty</h2>
@@ -134,6 +142,7 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                   type="button"
                   class="icon-btn"
                   [disabled]="win().start + index === 0"
+                  [style.display]="shuffledOrder() ? 'none' : null"
                   [attr.aria-label]="'Move ' + entry.track.title + ' up'"
                   title="Move up"
                   (click)="move(entry.entryId, win().start + index, -1)"
@@ -143,7 +152,8 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
                 <button
                   type="button"
                   class="icon-btn"
-                  [disabled]="win().start + index === playback.queue().entries.length - 1"
+                  [disabled]="win().start + index === rows().length - 1"
+                  [style.display]="shuffledOrder() ? 'none' : null"
                   [attr.aria-label]="'Move ' + entry.track.title + ' down'"
                   title="Move down"
                   (click)="move(entry.entryId, win().start + index, 1)"
@@ -201,11 +211,16 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
       }
       .summary {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 4px 8px;
+        white-space: nowrap;
         font-size: 0.76rem;
         color: var(--muted);
         letter-spacing: 0.04em;
+      }
+      .shuffled-label {
+        color: var(--cyan);
       }
       .dot {
         opacity: 0.5;
@@ -253,8 +268,8 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         background: var(--surface-2);
       }
       .queue__item.is-current {
-        border-color: rgba(56, 225, 255, 0.34);
-        background: linear-gradient(90deg, rgba(56, 225, 255, 0.12), var(--surface-2));
+        border-color: color-mix(in srgb, var(--cyan) 34%, transparent);
+        background: linear-gradient(90deg, color-mix(in srgb, var(--cyan) 12%, transparent), var(--surface-2));
       }
       .queue__item.is-missing .queue__title {
         color: var(--muted);
@@ -311,7 +326,7 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
       }
       .icon-btn--danger:hover {
         color: var(--danger);
-        background: rgba(255, 107, 138, 0.12);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
       }
       .equalizer {
         display: inline-flex;
@@ -352,18 +367,26 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         }
       }
       @media (max-width: 640px) {
+        /* One line per row: controls stay inline at the right as compact icon buttons. */
         .queue__item {
-          flex-wrap: wrap;
-          row-gap: 4px;
+          gap: 8px;
+          padding: 6px 8px;
+        }
+        .queue__index {
+          width: 18px;
         }
         .queue__main {
-          flex: 1 1 calc(100% - 36px);
+          gap: 10px;
         }
         .queue__actions {
-          width: 100%;
-          justify-content: flex-end;
-          padding-top: 4px;
-          border-top: 1px dashed var(--line);
+          flex: none;
+          gap: 0;
+        }
+        .queue__actions .icon-btn {
+          width: 32px;
+          height: 32px;
+          min-width: 32px;
+          padding: 0;
         }
         .queue__time {
           display: none;
@@ -396,8 +419,14 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
   private readonly metrics = signal<{ rowH: number; top: number } | null>(null);
   protected readonly focusIndex = signal(-1);
 
+  /** Real play order while shuffled; null when the stored order is what plays. */
+  protected readonly shuffledOrder = computed(() => shuffledPlayOrder(this.playback.queue()) !== null);
+  protected readonly rows = computed(
+    () => shuffledPlayOrder(this.playback.queue()) ?? this.playback.queue().entries,
+  );
+
   protected readonly win = computed(() => {
-    const entries = this.playback.queue().entries;
+    const entries = this.rows();
     const total = entries.length;
     if (total <= QueueViewComponent.THRESHOLD) return { items: entries, start: 0, top: 0, bottom: 0 };
     const m = this.metrics();
@@ -480,6 +509,7 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected readonly playback = inject(PlaybackStore);
+  protected readonly navigation = inject(NavigationStore);
   private readonly dialogs = inject(DialogService);
   protected readonly formatDuration = formatDuration;
   protected readonly formatLongDuration = formatLongDuration;
@@ -490,6 +520,8 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
 
   protected move(entryId: string, index: number, delta: number): void {
     const target = index + delta;
+    // Reordering is disabled while shuffled: the list shows play order, not stored order.
+    if (this.shuffledOrder()) return;
     if (target < 0 || target >= this.playback.queue().entries.length) return;
     void this.playback.moveEntry(entryId, target);
   }

@@ -83,9 +83,9 @@ interface FoamBubble {
         width: var(--s, 16px);
         height: var(--s, 16px);
         border-radius: 50%;
-        background: radial-gradient(circle at 34% 30%, #fff, var(--foam-2) 46%, transparent 72%);
-        border: 1px solid var(--foam-border, rgba(255, 255, 255, 0.35));
-        box-shadow: 0 0 12px var(--foam-glow, rgba(56, 225, 255, 0.55));
+        background: radial-gradient(circle at 32% 28%, var(--water-bubble-glint, #fff) 0 8%, transparent 18%), radial-gradient(circle at 34% 30%, var(--foam), var(--foam-2) 46%, transparent 72%);
+        border: 1.5px solid var(--water-bubble-rim, var(--foam-border));
+        box-shadow: 0 0 16px var(--foam-glow), inset -3px -4px 8px var(--water-bubble-glow, transparent);
         opacity: 0;
         transform: translate3d(0, 26px, 0) scale(0.3);
         transition:
@@ -123,7 +123,7 @@ export class TransitionFoamComponent {
     return {
       x,
       y,
-      size: 8 + ((i * 13) % 54),
+      size: 16 + ((i * 13) % 72),
       delay: (i % 7) * 14,
       dx: Math.round((cx / length) * speed),
       dy: Math.round((cy / length) * speed),

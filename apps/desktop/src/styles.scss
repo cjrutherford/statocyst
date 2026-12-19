@@ -33,45 +33,49 @@
   --abyss-800: #081326;
   --abyss-700: #0b1a33;
   --abyss-600: #102444;
-  --cyan: #73e6c4;
-  --cyan-soft: #96f0d8;
-  --cyan-deep: #30b99c;
-  --violet: #a78bfa;
-  --violet-deep: #7466f5;
+  --cyan: #4cc3ff;
+  --cyan-soft: #8fdcff;
+  --cyan-deep: #2399e0;
+  --accent: var(--cyan);
+  --aqua: #4fe0cf;
+  --aqua-deep: #1fb5a8;
+  --seafoam: #bff4ee;
+  --violet: #5fd4e0; /* lagoon: the legacy violet token now stays in sea tones */
+  --violet-deep: #2a9fc0;
   --pearl: #f2fbff;
   --danger: #ff6b8a;
   --success: #4ade80;
   --warning: #f7c948;
 
   /* semantic — dark (default) */
-  --bg: #0b1419;
-  --bg-elevated: #111e24;
-  --panel: #15252c;
-  --panel-strong: #1b2c33;
-  --line: #273b42;
-  --line-strong: #41565c;
-  --text: #f1f6f3;
-  --muted: #a6bcbf;
-  --quiet-text: #d5e5e5;
-  --muted-dim: #92a9ad;
-  --focus: rgba(56, 225, 255, 0.55);
+  --bg: #07131d;
+  --bg-elevated: #0d1e2b;
+  --panel: #112636;
+  --panel-strong: #17303f;
+  --line: #22394a;
+  --line-strong: #3b5a6e;
+  --text: #eef7fb;
+  --muted: #a3bccb;
+  --quiet-text: #d3e4ee;
+  --muted-dim: #8fa9b9;
+  --focus: color-mix(in srgb, var(--cyan) 55%, transparent);
   --shadow: 0 24px 70px rgba(0, 5, 18, 0.55);
-  --on-accent: #06251e;
-  --menu-solid: #0b1529;
-  --menu-hover: rgba(148, 197, 255, 0.12);
+  --on-accent: #03202f;
+  --menu-solid: #0a1a2a;
+  --menu-hover: color-mix(in srgb, var(--text) 12%, transparent);
   --empty-title: var(--text);
   --empty-text: var(--muted);
 
   /* themed surfaces (used by views and chrome so light mode stays coherent) */
-  --surface-1: #102025;
-  --surface-2: #16282e;
-  --surface-3: #112126;
-  --surface-row-hover: #1b3439;
-  --selected: #193d3c;
-  --chrome-top: #101e24;
+  --surface-1: #0d202d;
+  --surface-2: #132a3a;
+  --surface-3: #0e222f;
+  --surface-row-hover: #183548;
+  --selected: #14405a;
+  --chrome-top: #0c1c29;
   --chrome-bottom: var(--chrome-top);
   --chrome-shadow: 0 -4px 20px rgba(4, 24, 26, 0.05);
-  --sidebar-bg: #0e1b21;
+  --sidebar-bg: #0a1824;
 
   /* type + geometry */
   --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
@@ -95,9 +99,19 @@
 
   /* bathypelagic ambient */
   --foam: rgba(232, 252, 255, 0.96);
-  --foam-2: rgba(56, 225, 255, 0.55);
+  --foam-2: color-mix(in srgb, var(--cyan) 55%, transparent);
   --foam-border: rgba(255, 255, 255, 0.35);
-  --foam-glow: rgba(56, 225, 255, 0.55);
+  --foam-glow: color-mix(in srgb, var(--cyan) 55%, transparent);
+
+  /* water effects: every effect derives from the accent tokens */
+  --water-bubble-fill: color-mix(in srgb, var(--cyan-soft) 16%, transparent);
+  --water-bubble-rim: color-mix(in srgb, var(--seafoam) 78%, transparent);
+  --water-bubble-glint: rgba(255, 255, 255, 0.85);
+  --water-bubble-glow: color-mix(in srgb, var(--cyan) 38%, transparent);
+  --water-caustic: color-mix(in srgb, var(--seafoam) 11%, transparent);
+  --water-caustic-2: color-mix(in srgb, var(--cyan) 12%, transparent);
+  --water-ripple: color-mix(in srgb, var(--seafoam) 45%, transparent);
+  --water-wave: color-mix(in srgb, var(--aqua) 70%, var(--cyan));
 
   color-scheme: dark;
   accent-color: var(--cyan);
@@ -111,44 +125,55 @@
 
 :root[data-theme='light'],
 :root[data-resolved-theme='light'] {
-  --bg: #f6f6f1;
-  --bg-elevated: #fffffc;
-  --panel: #fffffc;
-  --panel-strong: #fffffc;
-  --line: #d9e0dd;
-  --line-strong: #b9c9c4;
-  --text: #102528;
-  --muted: #496364;
-  --quiet-text: #284748;
-  --muted-dim: #566c6c;
-  --cyan: #006b60;
-  --cyan-soft: #08796c;
-  --cyan-deep: #00564c;
-  --violet: #6f5bd4;
-  --violet-deep: #5646b8;
+  --bg: #eef6fa;
+  --bg-elevated: #fcfeff;
+  --panel: #fcfeff;
+  --panel-strong: #fcfeff;
+  --line: #d0e1ea;
+  --line-strong: #a6c0cf;
+  --text: #0b2433;
+  --muted: #3f5d70;
+  --quiet-text: #1f435a;
+  --muted-dim: #4f6a7b;
+  --cyan: #00679e;
+  --cyan-soft: #0873ab;
+  --cyan-deep: #004f7c;
+  --aqua: #00796f;
+  --aqua-deep: #005f57;
+  --seafoam: #0a8a80;
+  --violet: #00728a;
+  --violet-deep: #005a70;
   --pearl: #ffffff;
   --danger: #b02347;
   --success: #0b6e3b;
-  --focus: rgba(10, 143, 184, 0.5);
+  --focus: color-mix(in srgb, var(--cyan) 50%, transparent);
   --shadow: 0 20px 50px rgba(20, 50, 84, 0.14);
   --on-accent: #ffffff;
   --menu-solid: #ffffff;
-  --menu-hover: rgba(10, 143, 184, 0.1);
+  --menu-hover: color-mix(in srgb, var(--cyan) 10%, transparent);
   --empty-title: #0a1a2c;
   --empty-text: #38526c;
-  --surface-1: #fffffc;
-  --surface-2: #fffffc;
-  --surface-3: #fffffc;
-  --surface-row-hover: #e5f2ec;
-  --selected: #d7eee6;
+  --surface-1: #fcfeff;
+  --surface-2: #fcfeff;
+  --surface-3: #fcfeff;
+  --surface-row-hover: #e0eff7;
+  --selected: #cde5f2;
   --foam: rgba(255, 255, 255, 0.97);
-  --foam-2: rgba(8, 120, 155, 0.45);
-  --foam-border: rgba(2, 80, 105, 0.16);
-  --foam-glow: rgba(2, 100, 130, 0.2);
-  --chrome-top: #fffffc;
+  --foam-2: color-mix(in srgb, var(--cyan) 42%, transparent);
+  --foam-border: color-mix(in srgb, var(--cyan-deep) 30%, transparent);
+  --foam-glow: color-mix(in srgb, var(--cyan) 24%, transparent);
+  --water-bubble-fill: color-mix(in srgb, var(--cyan) 12%, transparent);
+  --water-bubble-rim: color-mix(in srgb, var(--cyan-deep) 62%, transparent);
+  --water-bubble-glint: rgba(255, 255, 255, 0.95);
+  --water-bubble-glow: color-mix(in srgb, var(--cyan) 22%, transparent);
+  --water-caustic: color-mix(in srgb, var(--cyan) 9%, transparent);
+  --water-caustic-2: color-mix(in srgb, var(--aqua) 9%, transparent);
+  --water-ripple: color-mix(in srgb, var(--cyan-deep) 40%, transparent);
+  --water-wave: color-mix(in srgb, var(--aqua) 80%, var(--cyan));
+  --chrome-top: #fcfeff;
   --chrome-bottom: var(--chrome-top);
   --chrome-shadow: 0 -4px 20px rgba(4, 24, 26, 0.05);
-  --sidebar-bg: #edf0eb;
+  --sidebar-bg: #e3eff6;
   color-scheme: light;
 }
 
@@ -222,7 +247,7 @@ button {
 }
 
 ::selection {
-  background: rgba(56, 225, 255, 0.28);
+  background: color-mix(in srgb, var(--cyan) 28%, transparent);
   color: var(--text);
 }
 
@@ -237,7 +262,7 @@ button {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 197, 255, 0.24) transparent;
+  scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -250,14 +275,14 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 197, 255, 0.2);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 225, 255, 0.34);
+  background: color-mix(in srgb, var(--cyan) 34%, transparent);
   background-clip: content-box;
 }
 
@@ -286,8 +311,8 @@ button {
 }
 
 .btn:hover:not(:disabled) {
-  border-color: rgba(56, 225, 255, 0.44);
-  background: rgba(56, 225, 255, 0.1);
+  border-color: color-mix(in srgb, var(--cyan) 44%, transparent);
+  background: color-mix(in srgb, var(--cyan) 10%, transparent);
   transform: translateY(-1px);
 }
 
@@ -359,7 +384,7 @@ button {
 
 .btn--quiet:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(148, 197, 255, 0.08);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .btn--danger {
@@ -375,8 +400,8 @@ button {
 
 .btn.is-active {
   color: var(--cyan);
-  border-color: rgba(56, 225, 255, 0.4);
-  background: rgba(56, 225, 255, 0.1);
+  border-color: color-mix(in srgb, var(--cyan) 40%, transparent);
+  background: color-mix(in srgb, var(--cyan) 10%, transparent);
 }
 
 .icon-btn {
@@ -400,7 +425,7 @@ button {
 
 .icon-btn:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(148, 197, 255, 0.09);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   transform: translateY(-1px);
 }
 
@@ -415,8 +440,8 @@ button {
 
 .icon-btn.is-active {
   color: var(--cyan);
-  background: rgba(56, 225, 255, 0.12);
-  border-color: rgba(56, 225, 255, 0.26);
+  background: color-mix(in srgb, var(--cyan) 12%, transparent);
+  border-color: color-mix(in srgb, var(--cyan) 26%, transparent);
 }
 
 .icon-btn--danger:hover:not(:disabled) {
@@ -474,15 +499,15 @@ button {
    so the outgoing view cannot show through the transparent panels. */
 :root[data-transition] .view-host {
   background:
-    radial-gradient(1100px 620px at 12% -10%, rgba(56, 225, 255, 0.16), transparent 62%),
-    radial-gradient(900px 700px at 96% 8%, rgba(167, 139, 250, 0.14), transparent 64%),
-    radial-gradient(700px 500px at 50% 118%, rgba(56, 225, 255, 0.08), transparent 70%),
+    radial-gradient(1100px 620px at 12% -10%, color-mix(in srgb, var(--cyan) 16%, transparent), transparent 62%),
+    radial-gradient(900px 700px at 96% 8%, color-mix(in srgb, var(--violet) 14%, transparent), transparent 64%),
+    radial-gradient(700px 500px at 50% 118%, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 70%),
     var(--bg);
 }
 :root[data-resolved-theme='light'][data-transition] .view-host {
   background:
-    radial-gradient(1000px 600px at 10% -12%, rgba(10, 143, 184, 0.16), transparent 62%),
-    radial-gradient(900px 640px at 94% 4%, rgba(111, 91, 212, 0.14), transparent 64%),
+    radial-gradient(1000px 600px at 10% -12%, color-mix(in srgb, var(--cyan) 16%, transparent), transparent 62%),
+    radial-gradient(900px 640px at 94% 4%, color-mix(in srgb, var(--violet) 14%, transparent), transparent 64%),
     var(--bg);
 }
 
@@ -524,12 +549,12 @@ button {
 @property --np-accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #38e1ff;
+  initial-value: #4cc3ff;
 }
 @property --np-glow {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(56, 225, 255, 0.34);
+  initial-value: rgba(76, 195, 255, 0.34);
 }
 
 /* Fallback when the WebView has no View Transitions API. */
@@ -834,4 +859,42 @@ button {
 /* Toasts can be swiped sideways to dismiss; vertical drags still scroll. */
 .toast {
   touch-action: pan-y;
+}
+
+
+/* --------------------------------------------------------------------------
+   Water: press ripple on primary buttons (theme-coloured, transform/opacity only)
+--------------------------------------------------------------------------- */
+
+.btn--primary {
+  position: relative;
+  overflow: hidden;
+}
+.btn--primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, var(--water-ripple) 0 38%, transparent 40%);
+  opacity: 0;
+  transform: scale(0.2);
+}
+.btn--primary:active:not(:disabled)::after {
+  animation: water-ripple 520ms var(--ease-tide) both;
+}
+@keyframes water-ripple {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn--primary:active:not(:disabled)::after {
+    animation: none;
+  }
 }

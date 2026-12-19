@@ -149,6 +149,27 @@ object JellyfinClient {
         return result to json.getInt("TotalRecordCount")
     }
 
+    /** Every MusicAlbum item, used to check which cover belongs to which album. */
+    fun listAlbums(baseUrl: String, userId: String, token: String): List<JSONObject> {
+        val url = baseUrl.trimEnd('/')
+        val result = mutableListOf<JSONObject>()
+        var start = 0
+        while (true) {
+            val (code, body) = request(
+                "GET",
+                "$url/Users/$userId/Items?Recursive=true&IncludeItemTypes=MusicAlbum&Fields=AlbumArtists&EnableImages=true&StartIndex=$start&Limit=500",
+                token = token,
+            )
+            if (code != 200) throw Exception("Album listing failed (HTTP $code)")
+            val json = JSONObject(body)
+            val items = json.getJSONArray("Items")
+            for (i in 0 until items.length()) result.add(items.getJSONObject(i))
+            start += items.length()
+            if (items.length() == 0 || start >= json.optInt("TotalRecordCount", 0)) break
+        }
+        return result
+    }
+
     data class QuickConnectInit(val secret: String, val code: String)
 
     fun initiateQuickConnect(baseUrl: String): QuickConnectInit {

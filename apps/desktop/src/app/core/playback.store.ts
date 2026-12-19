@@ -9,6 +9,7 @@ import type {
   Result,
   Track,
 } from '@statocyst/contracts';
+import { upNextEntries } from './up-next';
 import { bridge } from './bridge';
 import { SleepTimer, type SleepMode } from './sleep-timer';
 import { describeError } from './error-messages';
@@ -106,12 +107,7 @@ export class PlaybackStore {
     if (!currentEntryId) return -1;
     return entries.findIndex((entry) => entry.entryId === currentEntryId);
   });
-  readonly upNext = computed(() => {
-    const queue = this.queue();
-    const index = this.currentIndex();
-    if (index < 0) return queue.entries.slice(0, 3);
-    return queue.entries.slice(index + 1, index + 4);
-  });
+  readonly upNext = computed(() => upNextEntries(this.queue()));
   readonly totalDurationMs = computed(() =>
     this.queue().entries.reduce((sum, entry) => sum + entry.track.durationMs, 0),
   );

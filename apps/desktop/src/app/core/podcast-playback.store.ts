@@ -7,6 +7,7 @@ import type {
   QueueSnapshot,
   Result,
 } from '@statocyst/contracts';
+import { upNextEntries } from './up-next';
 import { bridge, isNativePlatform } from './bridge';
 import { SleepTimer, type SleepMode } from './sleep-timer';
 
@@ -107,11 +108,7 @@ export class PodcastPlaybackStore {
     const { entries, currentEntryId } = this.queue();
     return currentEntryId ? entries.findIndex((entry) => entry.entryId === currentEntryId) : -1;
   });
-  readonly upNext = computed(() => {
-    const queue = this.queue();
-    const index = this.currentIndex();
-    return index < 0 ? queue.entries.slice(0, 3) : queue.entries.slice(index + 1, index + 4);
-  });
+  readonly upNext = computed(() => upNextEntries(this.queue()));
 
   async init(): Promise<void> {
     if (this.initialised) return;
@@ -147,6 +144,7 @@ export class PodcastPlaybackStore {
 
   async command(command: PlaybackCommand): Promise<Result<PlaybackSnapshot>> {
     let result: Result<PlaybackSnapshot>;
+    const stateRevision = this.stateRevision;
     try {
       result = await bridge().playback.command(command, 'podcast');
     } catch (error) {
@@ -157,10 +155,15 @@ export class PodcastPlaybackStore {
       return result;
     }
     const previousEntryId = this.snapshot().currentEntryId;
-    this.snapshot.set(result.value);
-    if (result.value.currentEntryId !== previousEntryId) this.audioOnlyEntryId.set(null);
-    this.positionMs.set(result.value.positionMs);
-    this.durationMs.set(result.value.durationMs);
+    // A state event that landed while the command was in flight is newer than
+    // the snapshot the command captured; keeping the old one pinned the mini
+    // player on "Buffering" after the engine had already started playing.
+    if (this.stateRevision === stateRevision) {
+      this.snapshot.set(result.value);
+      if (result.value.currentEntryId !== previousEntryId) this.audioOnlyEntryId.set(null);
+      this.positionMs.set(result.value.positionMs);
+      this.durationMs.set(result.value.durationMs);
+    }
     this.lastError.set(null);
     this.queue.set(await bridge().playback.getQueue('podcast').catch(() => this.queue()));
     return result;
