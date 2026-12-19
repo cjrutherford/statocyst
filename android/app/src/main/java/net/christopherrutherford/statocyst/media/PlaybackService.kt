@@ -451,7 +451,7 @@ class PlaybackService : MediaLibraryService() {
         )
         librarySession = MediaLibraryService.MediaLibrarySession.Builder(
             this,
-            player,
+            NavigationPlayer(player),
             LibrarySessionCallback(),
         )
             .setSessionActivity(sessionActivity)
@@ -1237,7 +1237,22 @@ class PlaybackService : MediaLibraryService() {
                 val artist = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST).orEmpty().trim()
                 val album = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM).orEmpty().trim()
                 if (meta.searchQuery != null || title.isNotEmpty() || artist.isNotEmpty() || album.isNotEmpty()) {
-                    return future("voice") { playFromVoice(meta.searchQuery.orEmpty(), title, artist, album) }
+                    val query = meta.searchQuery.orEmpty()
+                    return future("voice") {
+                        val result = playFromVoice(query, title, artist, album)
+                        if (result.mediaItems.isEmpty()) {
+                            // Nothing matched: leave what is playing alone, but tell the caller
+                            // so Assistant can say it and the phone can show it.
+                            mediaSession.sendError(
+                                controller,
+                                SessionError(
+                                    SessionError.ERROR_BAD_VALUE,
+                                    VoiceFeedback.notFoundMessage(VoiceFeedback.requestedOf(query, title, artist, album)),
+                                ),
+                            )
+                        }
+                        result
+                    }
                 }
             }
             val radioSeed = only?.mediaId?.let(BrowseIds::radioSeed)

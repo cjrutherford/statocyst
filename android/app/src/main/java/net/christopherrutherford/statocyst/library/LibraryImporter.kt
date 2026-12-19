@@ -84,6 +84,15 @@ class LibraryImporter(private val context: Context) {
         while (pending.isNotEmpty()) {
             val documentId = pending.removeFirst()
             val children = queryChildren(treeUri, documentId)
+            val folderArt = lazy {
+                FolderArt.pick(children.filter { it.mimeType != DocumentsContract.Document.MIME_TYPE_DIR }.map { it.name })
+                    ?.let { picked -> children.firstOrNull { it.name == picked && it.mimeType != DocumentsContract.Document.MIME_TYPE_DIR } }
+                    ?.let { art ->
+                        val artUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, art.documentId)
+                        runCatching { context.contentResolver.openInputStream(artUri)?.use { it.readBytes() } }.getOrNull()
+                            ?.let(::storeArt)
+                    }
+            }
             for (child in children) {
                 scanned++
                 if (child.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -97,7 +106,7 @@ class LibraryImporter(private val context: Context) {
                     if (existing != null) {
                         duplicates++
                     } else {
-                        val entity = importOne(uri, child.name)
+                        val entity = importOne(uri, child.name) { folderArt.value }
                         if (entity == null) missing++ else imported.add(entity)
                     }
                 } catch (error: Exception) {
@@ -135,7 +144,11 @@ class LibraryImporter(private val context: Context) {
                 if (existing != null) {
                     duplicates++
                 } else {
-                    val entity = importOne(source, name)
+                    val entity = importOne(source, name) {
+                        FolderArt.pick(source.parentFile?.list()?.toList().orEmpty())
+                            ?.let { runCatching { File(source.parentFile, it).readBytes() }.getOrNull() }
+                            ?.let(::storeArt)
+                    }
                     if (entity == null) missing++ else imported.add(entity)
                 }
             } catch (error: Exception) {
@@ -160,20 +173,39 @@ class LibraryImporter(private val context: Context) {
         return Triple(tracks.size, tracks.map { it.album }.distinct().size, tracks.sumOf { it.durationMs })
     }
 
-    private fun importOne(uri: Uri, name: String): MediaItemEntity? =
-        importOne(name, keyFor(uri), { context.contentResolver.openInputStream(uri) }) { retriever ->
+    private fun importOne(uri: Uri, name: String, folderArt: () -> String? = { null }): MediaItemEntity? =
+        importOne(name, keyFor(uri), { context.contentResolver.openInputStream(uri) }, folderArt) { retriever ->
             retriever.setDataSource(context, uri)
         }
 
-    private fun importOne(source: File, name: String): MediaItemEntity? =
-        importOne(name, keyFor(source), { source.inputStream() }) { retriever ->
+    private fun importOne(source: File, name: String, folderArt: () -> String? = { null }): MediaItemEntity? =
+        importOne(name, keyFor(source), { source.inputStream() }, folderArt) { retriever ->
             retriever.setDataSource(source.absolutePath)
         }
+
+    /**
+     * Writes cover bytes under `library/art` (served by the loopback server) keyed by content,
+     * so an album's tracks share one file. Returns the absolute path.
+     */
+    private fun storeArt(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        return try {
+            val dir = File(directory, "art").also { it.mkdirs() }
+            val hash = java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            val file = File(dir, "$hash.${FolderArt.extensionOf(bytes)}")
+            if (!file.exists()) file.writeBytes(bytes)
+            file.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun importOne(
         name: String,
         pathKey: String,
         open: () -> java.io.InputStream?,
+        folderArt: () -> String?,
         bind: (MediaMetadataRetriever) -> Unit,
     ): MediaItemEntity? {
         directory.mkdirs()
@@ -214,7 +246,7 @@ class LibraryImporter(private val context: Context) {
             channels = metadata.channels,
             codec = metadata.codec,
             format = ext,
-            artworkPath = null,
+            artworkPath = metadata.embeddedArt?.let(::storeArt) ?: folderArt(),
             jellyfinImageTag = null,
             albumId = null,
             sourceKind = "local",
@@ -240,33 +272,36 @@ class LibraryImporter(private val context: Context) {
         val sampleRate: Int?,
         val channels: Int?,
         val codec: String?,
+        val embeddedArt: ByteArray? = null,
     )
 
     private fun readMetadata(uri: Uri, name: String): Metadata =
         readMetadata(name) { retriever -> retriever.setDataSource(context, uri) }
 
     private fun readMetadata(name: String, bind: (MediaMetadataRetriever) -> Unit): Metadata {
-        val fallbackTitle = name.substringBeforeLast('.')
+        val guess = LocalTrackNaming.guess(name)
         val retriever = MediaMetadataRetriever()
         val values = mutableMapOf<Int, String>()
+        var embedded: ByteArray? = null
         try {
             bind(retriever)
             for (key in KEY_LIST) {
                 retriever.extractMetadata(key)?.takeIf { it.isNotBlank() }?.let { values[key] = it }
             }
+            embedded = retriever.embeddedPicture
         } catch (_: Exception) {
             // Unreadable metadata still yields a playable, named track.
         } finally {
             retriever.release()
         }
         return Metadata(
-            title = values[MediaMetadataRetriever.METADATA_KEY_TITLE] ?: fallbackTitle,
+            title = values[MediaMetadataRetriever.METADATA_KEY_TITLE] ?: guess.title,
             artist = values[MediaMetadataRetriever.METADATA_KEY_ARTIST]
                 ?: values[MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST]
                 ?: "Unknown artist",
             album = values[MediaMetadataRetriever.METADATA_KEY_ALBUM] ?: "Unknown album",
             albumArtist = values[MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST],
-            trackNo = values[MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER]?.let(::leadingInt),
+            trackNo = values[MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER]?.let(::leadingInt) ?: guess.trackNo,
             discNo = values[MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER]?.let(::leadingInt),
             year = values[MediaMetadataRetriever.METADATA_KEY_YEAR]?.let(::leadingInt),
             genre = values[MediaMetadataRetriever.METADATA_KEY_GENRE],
@@ -279,6 +314,7 @@ class LibraryImporter(private val context: Context) {
             },
             channels = null,
             codec = values[MediaMetadataRetriever.METADATA_KEY_MIMETYPE],
+            embeddedArt = embedded,
         )
     }
 

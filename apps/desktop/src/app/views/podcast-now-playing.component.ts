@@ -361,7 +361,7 @@ import { formatDuration } from '../core/format';
     `
       .view {
         --np-accent: var(--np-accent-d, var(--cyan));
-        --np-glow: var(--np-glow-v, rgba(56, 225, 255, 0.34));
+        --np-glow: var(--np-glow-v, color-mix(in srgb, var(--cyan) 34%, transparent));
         display: grid;
         gap: clamp(18px, 2.4vw, 30px);
         padding: clamp(20px, 3vw, 40px);
@@ -539,7 +539,7 @@ import { formatDuration } from '../core/format';
         display: grid;
         place-items: center;
         cursor: pointer;
-        box-shadow: 0 12px 28px rgba(56, 225, 255, 0.22);
+        box-shadow: 0 12px 28px color-mix(in srgb, var(--cyan) 22%, transparent);
       }
       .view.has-accent .play {
         background:
@@ -644,7 +644,7 @@ import { formatDuration } from '../core/format';
       }
       .chapter:hover,
       .cue:hover {
-        background: var(--surface-row-hover, rgba(148, 197, 255, 0.08));
+        background: var(--surface-row-hover, color-mix(in srgb, var(--text) 8%, transparent));
         color: var(--text);
       }
       .chapter__time,

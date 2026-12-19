@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { Settings } from '@statocyst/contracts';
 import { bridge } from './bridge';
 import { ToastStore } from './toast.store';
@@ -67,5 +68,23 @@ export class SettingsStore {
     root.setAttribute('data-resolved-theme', resolved);
     root.setAttribute('data-density', settings.density);
     root.style.colorScheme = resolved;
+    this.syncSystemChrome(resolved);
+  }
+
+  /** Keeps the browser theme-color and the native status bar icons in step with the active theme. */
+  private syncSystemChrome(resolved: 'light' | 'dark'): void {
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', resolved === 'light' ? '#eef6fa' : '#07131d');
+    if (Capacitor.isNativePlatform()) {
+      // SystemBarsStyle.Dark = light icons for dark backgrounds; Light = dark icons.
+      SystemBars.setStyle({
+        style: resolved === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark,
+      }).catch(() => undefined);
+    }
   }
 }

@@ -1,5 +1,5 @@
-import { lstat, readdir, stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, normalize, resolve, sep } from 'node:path';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
 export const SUPPORTED_AUDIO_EXTENSIONS = [
@@ -140,6 +140,48 @@ function finite(value: number | undefined | null): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Track number from a leading "04-" / "04. " file name prefix, for untagged files. */
+export function fallbackTrackNo(fileName: string): number | null {
+  const match = /^\s*(\d{1,3})[\s._)-]+\S/.exec(basename(fileName, extname(fileName)));
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+const FOLDER_ART_STEMS = ['cover', 'folder', 'front', 'albumart', 'album'];
+
+/** The cover image file next to an album's audio (cover/folder/front, jpg/jpeg/png, any case). */
+export function pickFolderArtName(names: readonly string[]): string | null {
+  let best: string | null = null;
+  let bestRank = Number.MAX_SAFE_INTEGER;
+  for (const name of names) {
+    const ext = extname(name).toLowerCase();
+    if (ext !== '.jpg' && ext !== '.jpeg' && ext !== '.png') continue;
+    const rank = FOLDER_ART_STEMS.indexOf(basename(name, extname(name)).toLowerCase());
+    if (rank >= 0 && rank < bestRank) {
+      best = name;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+async function readFolderArtwork(directory: string): Promise<ScannedArtwork | null> {
+  try {
+    const name = pickFolderArtName(await readdir(directory));
+    if (!name) return null;
+    const full = join(directory, name);
+    const info = await stat(full);
+    if (!info.isFile() || info.size === 0 || info.size > MAX_ARTWORK_BYTES) return null;
+    const extension = extname(name).toLowerCase() === '.png' ? 'png' : 'jpg';
+    return {
+      mimeType: extension === 'png' ? 'image/png' : 'image/jpeg',
+      extension,
+      data: new Uint8Array(await readFile(full)),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function toArtwork(metadata: IAudioMetadata): ScannedArtwork | null {
   const picture = metadata.common.picture?.[0];
   if (!picture || picture.data.length === 0) return null;
@@ -168,7 +210,7 @@ function toTrack(
   const artist = clean(metadata.common.artist) ?? 'Unknown artist';
   const album = clean(metadata.common.album) ?? 'Unknown album';
   const albumArtist = clean(metadata.common.albumartist) ?? artist;
-  const trackNo = finite(metadata.common.track.no);
+  const trackNo = finite(metadata.common.track.no) ?? (clean(metadata.common.title) ? null : fallbackTrackNo(fileName));
   const discNo = finite(metadata.common.disk.no);
   const year = finite(metadata.common.year);
   const genre = metadata.common.genre?.map(clean).filter((value): value is string => !!value).join(', ');
@@ -317,6 +359,7 @@ export async function scanPaths(
   let stopped = aborted();
   let importedCount = 0;
   const parsedTracks: Array<{ index: number; track: ScannedTrack }> = [];
+  const folderArtwork = new Map<string, Promise<ScannedArtwork | null>>();
 
   const stopOnAbort = (): void => {
     stopped = true;
@@ -390,6 +433,14 @@ export async function scanPaths(
         if (!track) {
           reject(file, 'PARSE_FAILED', 'No audio codec was detected');
           continue;
+        }
+        if (!track.artwork) {
+          let pending = folderArtwork.get(dirname(file));
+          if (!pending) {
+            pending = readFolderArtwork(dirname(file));
+            folderArtwork.set(dirname(file), pending);
+          }
+          track.artwork = await pending;
         }
         parsedTracks.push({ index, track });
         importedCount += 1;

@@ -32,7 +32,7 @@ interface RecommendedItem {
           <h1 id="playlists-heading">Playlists</h1>
           <p class="lede">
             Smart lists and mixes built from your library. Favorites, recently played and
-            recommendations stay on this device; nothing is uploaded.
+            recommendations stay on this device. Saved playlists sync when you sign in to Statocyst.
           </p>
         </div>
         <div class="actions">

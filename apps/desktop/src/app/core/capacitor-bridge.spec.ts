@@ -179,3 +179,55 @@ describe('CapacitorBridge relay wiring', () => {
     expect((await bridge.relay.pair('h.example.net', 'c', 'n')).error.code).toBe('wrong_code');
   });
 });
+
+describe('CapacitorBridge native state mirroring', () => {
+  const nativeState = (over: object = {}) => ({
+    state: 'buffering', entryId: 'e1', trackId: 'ep1', positionMs: 0, durationMs: 1000,
+    shuffle: false, repeat: 'off', ...over,
+  });
+
+  it('leaves buffering when the native position ticker proves playback', () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    const events: any[] = [];
+    bridge.playback.onEvent((e: any) => events.push(e));
+    bridge.adoptNativeState(nativeState());
+    expect(bridge.snapshot.state).toBe('buffering');
+    bridge.adoptNativePosition({ positionMs: 1500, durationMs: 1000 });
+    expect(bridge.snapshot.state).toBe('playing');
+    expect(events.filter((e) => e.type === 'stateChanged').pop().snapshot.state).toBe('playing');
+  });
+
+  it('tags state events with the podcast context when a podcast episode is playing', () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    bridge.tracks.set('ep1', { id: 'ep1', title: 'Ep', mediaKind: 'podcast' });
+    const events: any[] = [];
+    bridge.playback.onEvent((e: any) => events.push(e));
+    bridge.adoptNativeState(nativeState({ state: 'playing' }));
+    const state = events.find((e) => e.type === 'stateChanged');
+    expect(state.snapshot.context).toBe('podcast');
+  });
+});
+
+describe('CapacitorBridge shuffle up-next', () => {
+  it('exposes the native shuffled play order in the queue snapshot', async () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    bridge.adoptNativeQueue({
+      entries: [{ entryId: 'a', trackId: 't1' }, { entryId: 'b', trackId: 't2' }, { entryId: 'c', trackId: 't3' }],
+      currentEntryId: 'a',
+      upcoming: ['c', 'b'],
+    });
+    bridge.adoptNativeState({
+      state: 'playing', entryId: 'a', trackId: 't1', positionMs: 0, durationMs: 1,
+      shuffle: true, repeat: 'off', upcoming: ['c', 'b'],
+    });
+    expect((await bridge.playback.getQueue()).upcomingEntryIds).toEqual(['c', 'b']);
+    bridge.adoptNativeState({
+      state: 'playing', entryId: 'a', trackId: 't1', positionMs: 0, durationMs: 1,
+      shuffle: false, repeat: 'off', upcoming: null,
+    });
+    expect((await bridge.playback.getQueue()).upcomingEntryIds).toBeUndefined();
+  });
+});

@@ -143,7 +143,7 @@ import { isOnDeviceTrack } from './track-source';
                       class="icon-btn row-more"
                       aria-haspopup="menu"
                       [attr.aria-expanded]="moreFor()?.track?.id === track.id"
-                      [attr.aria-label]="'More actions for ' + track.title"
+                      [attr.aria-label]="'More options for ' + track.title"
                       (click)="toggleMore(track, $event)"
                     >
                       <sc-icon name="more" />
@@ -219,13 +219,13 @@ import { isOnDeviceTrack } from './track-source';
       .track-table th, .track-table td { padding: 10px 12px; text-align: left; }
       .track-table thead th { color: var(--muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--line); }
       .track-table tbody tr { border-bottom: 1px solid rgba(255,255,255,0.04); }
-      .track-table tbody tr.is-playing { background: rgba(56,225,255,0.06); }
+      .track-table tbody tr.is-playing { background: color-mix(in srgb, var(--cyan) 6%, transparent); }
       .title-btn { display: flex; align-items: center; gap: 10px; background: none; border: none; color: inherit; cursor: pointer; padding: 0; text-align: left; }
       .title-text { display: flex; flex-direction: column; }
       .title { font-weight: 600; }
       .artist { color: var(--muted); font-size: 0.78rem; }
       .badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--muted); }
-      .badge--ok { background: rgba(56,225,255,0.12); color: var(--cyan); }
+      .badge--ok { background: color-mix(in srgb, var(--cyan) 12%, transparent); color: var(--cyan); }
       .icon-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; display: inline-grid; place-items: center; }
       .icon-btn--danger:hover { color: var(--danger); background: rgba(255,107,138,0.12); }
       .spacer td { padding: 0 !important; border: 0; }
@@ -250,7 +250,7 @@ import { isOnDeviceTrack } from './track-source';
       .more-backdrop { position: fixed; inset: 0; z-index: 300; }
       .more-menu { position: fixed; z-index: 301; display: grid; gap: 2px; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--menu-solid, #0b1224); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
       .more-menu__item { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; }
-      .more-menu__item:hover, .more-menu__item:focus-visible { background: var(--menu-hover, rgba(148, 197, 255, 0.12)); }
+      .more-menu__item:hover, .more-menu__item:focus-visible { background: var(--menu-hover, color-mix(in srgb, var(--text) 12%, transparent)); }
       .more-menu__item--danger { color: var(--danger); }
       @media (max-width: 720px) {
         .row-act { display: none; }

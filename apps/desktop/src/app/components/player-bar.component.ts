@@ -50,19 +50,17 @@ import { formatDuration } from '../core/format';
           <span class="player__artist">
             {{ track()?.artist ?? (podcastMode() ? 'Pick an episode' : 'Pick a track from your library') }}
           </span>
-          @if (podcastMode()) {
-            <span class="player__podcast-tag">{{ isVideo() ? 'Video' : 'Podcast' }} · {{ rate() }}×</span>
+          @if (podcastMode() || stateLabel()) {
+            <span class="player__tagline">
+              @if (podcastMode()) {
+                <span class="player__podcast-tag">{{ isVideo() ? 'Video' : 'Podcast' }} · {{ rate() }}×</span>
+              }
+              @if (stateLabel(); as label) {
+                <span class="player__state" [class.player__state--waiting]="state() === 'waiting-network'" [class.player__state--error]="state() === 'error'">{{ label }}</span>
+              }
+            </span>
           }
         </span>
-        @if (state() === 'buffering') {
-          <span class="player__state">Buffering</span>
-        }
-        @if (state() === 'waiting-network') {
-          <span class="player__state player__state--waiting">Reconnecting…</span>
-        }
-        @if (state() === 'error') {
-          <span class="player__state player__state--error">Playback error</span>
-        }
         <sc-icon name="up" class="player__expand" />
       </button>
 
@@ -304,12 +302,22 @@ import { formatDuration } from '../core/format';
         cursor: default;
       }
       .player__track:not(:disabled):hover {
-        background: rgba(56, 225, 255, 0.06);
+        background: color-mix(in srgb, var(--cyan) 06%, transparent);
       }
       .player__meta {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 2px;
+        flex: 1 1 0;
         min-width: 0;
+      }
+      .player__tagline {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
       }
       .player__title {
         font-weight: 600;
@@ -326,6 +334,7 @@ import { formatDuration } from '../core/format';
         text-overflow: ellipsis;
       }
       .player__podcast-tag {
+        flex: 0 0 auto;
         color: var(--cyan);
         font-size: 0.66rem;
         letter-spacing: 0.08em;
@@ -351,9 +360,11 @@ import { formatDuration } from '../core/format';
         border-color: var(--cyan);
       }
       .player__state {
-        margin-left: auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: 0.64rem;
-        letter-spacing: 0.14em;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--cyan);
       }
@@ -372,6 +383,7 @@ import { formatDuration } from '../core/format';
       .player__transport {
         display: grid;
         gap: 6px;
+        flex: none;
       }
       .player__controls {
         display: flex;
@@ -411,7 +423,7 @@ import { formatDuration } from '../core/format';
         position: absolute;
         inset: 0;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         pointer-events: none;
       }
@@ -510,8 +522,8 @@ import { formatDuration } from '../core/format';
         margin-top: -4px;
         border-radius: 50%;
         background: var(--pearl);
-        border: 1px solid rgba(56, 225, 255, 0.8);
-        box-shadow: 0 0 12px rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 8%, transparent);
+        box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         transition: opacity 120ms ease;
       }
@@ -607,6 +619,23 @@ import { formatDuration } from '../core/format';
         .player__track {
           grid-area: track;
           touch-action: none;
+          gap: 10px;
+          padding: 2px;
+        }
+        /* Keep the transport tight so the title gets the width it needs. */
+        .player__art,
+        .player__video {
+          width: 48px;
+          height: 48px;
+        }
+        .player__art ::ng-deep .art {
+          width: 48px;
+        }
+        .player__controls {
+          gap: 0;
+        }
+        .player__controls .icon-btn {
+          min-width: 40px;
         }
         .player__transport {
           grid-area: transport;
@@ -697,6 +726,18 @@ export class PlayerBarComponent {
       ? this.podcastPlayback.snapshot().state
       : this.playback.snapshot().state,
   );
+  protected readonly stateLabel = computed(() => {
+    switch (this.state()) {
+      case 'buffering':
+        return 'Buffering';
+      case 'waiting-network':
+        return 'Reconnecting…';
+      case 'error':
+        return 'Playback error';
+      default:
+        return null;
+    }
+  });
   protected readonly isPlaying = computed(() =>
     this.podcastMode() && this.podcastReady()
       ? this.podcastPlayback.isPlaying()

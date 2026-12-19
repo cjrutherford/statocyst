@@ -16,6 +16,7 @@ import {
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { PlaybackStore } from '../core/playback.store';
+import { NavigationStore } from '../core/navigation.store';
 import { DialogService } from '../core/dialog.service';
 import { formatDuration, formatLongDuration, pluralize } from '../core/format';
 
@@ -28,7 +29,9 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
     <section class="view" aria-labelledby="queue-heading">
       <header class="view__head">
         <div>
-          <button type="button" class="btn btn--quiet" aria-label="Back" (click)="goBack.emit()">← Back</button>
+          @if (navigation.openedFromNow()) {
+            <button type="button" class="btn btn--quiet" aria-label="Back" (click)="goBack.emit()">← Back</button>
+          }
           <p class="eyebrow">Session queue</p>
           <h1 id="queue-heading">Queue</h1>
           <p class="lede">
@@ -73,7 +76,16 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
           <span class="dot">·</span>
           <span>{{ playback.currentIndex() + 1 }} current</span>
         }
+        @if (playback.snapshot().shuffle) {
+          <span class="dot">·</span>
+          <span>Shuffle on: plays in random order</span>
+        }
       </div>
+      @if (playback.snapshot().shuffle && playback.upNext().length) {
+        <p class="summary">
+          Next: {{ playback.upNext()[0].track.title }} · {{ playback.upNext()[0].track.artist }}
+        </p>
+      }
 
       @if (!active()) {
         <!-- Hidden views stay mounted; render no rows until the queue is the active destination. -->
@@ -201,8 +213,10 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
       }
       .summary {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 4px 8px;
+        white-space: nowrap;
         font-size: 0.76rem;
         color: var(--muted);
         letter-spacing: 0.04em;
@@ -253,8 +267,8 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         background: var(--surface-2);
       }
       .queue__item.is-current {
-        border-color: rgba(56, 225, 255, 0.34);
-        background: linear-gradient(90deg, rgba(56, 225, 255, 0.12), var(--surface-2));
+        border-color: color-mix(in srgb, var(--cyan) 34%, transparent);
+        background: linear-gradient(90deg, color-mix(in srgb, var(--cyan) 12%, transparent), var(--surface-2));
       }
       .queue__item.is-missing .queue__title {
         color: var(--muted);
@@ -311,7 +325,7 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
       }
       .icon-btn--danger:hover {
         color: var(--danger);
-        background: rgba(255, 107, 138, 0.12);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
       }
       .equalizer {
         display: inline-flex;
@@ -352,18 +366,26 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
         }
       }
       @media (max-width: 640px) {
+        /* One line per row: controls stay inline at the right as compact icon buttons. */
         .queue__item {
-          flex-wrap: wrap;
-          row-gap: 4px;
+          gap: 8px;
+          padding: 6px 8px;
+        }
+        .queue__index {
+          width: 18px;
         }
         .queue__main {
-          flex: 1 1 calc(100% - 36px);
+          gap: 10px;
         }
         .queue__actions {
-          width: 100%;
-          justify-content: flex-end;
-          padding-top: 4px;
-          border-top: 1px dashed var(--line);
+          flex: none;
+          gap: 0;
+        }
+        .queue__actions .icon-btn {
+          width: 32px;
+          height: 32px;
+          min-width: 32px;
+          padding: 0;
         }
         .queue__time {
           display: none;
@@ -480,6 +502,7 @@ export class QueueViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected readonly playback = inject(PlaybackStore);
+  protected readonly navigation = inject(NavigationStore);
   private readonly dialogs = inject(DialogService);
   protected readonly formatDuration = formatDuration;
   protected readonly formatLongDuration = formatLongDuration;

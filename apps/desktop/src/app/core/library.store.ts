@@ -1,7 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import type { ImportProgress, ImportSummary, LibraryStats, Track } from '@statocyst/contracts';
 import { bridge, bridgeAvailable } from './bridge';
-import { PlaybackStore } from './playback.store';
 import { ToastStore } from './toast.store';
 
 const EMPTY_STATS: LibraryStats = {
@@ -15,7 +14,6 @@ const EMPTY_STATS: LibraryStats = {
 @Injectable({ providedIn: 'root' })
 export class LibraryStore {
   private readonly toasts = inject(ToastStore);
-  private readonly playback = inject(PlaybackStore);
 
   readonly tracks = signal<Track[]>([]);
   readonly stats = signal<LibraryStats>({ ...EMPTY_STATS });
@@ -224,9 +222,7 @@ export class LibraryStore {
         `Imported ${summary.imported} track${summary.imported === 1 ? '' : 's'}`,
         detailParts.join(' · ') || undefined,
       );
-      if (this.playback.queue().entries.length === 0) {
-        await this.playback.enqueue(summary.tracks.map((track) => track.id));
-      }
+      // Importing never touches the queue: the user picks what to play.
       return;
     }
     if (summary.rejected.length > 0) {

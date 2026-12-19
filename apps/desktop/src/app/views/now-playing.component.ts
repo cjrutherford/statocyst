@@ -377,7 +377,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
       }
       .view {
         --np-accent: var(--np-accent-d, var(--cyan));
-        --np-glow: var(--np-glow-v, rgba(56, 225, 255, 0.34));
+        --np-glow: var(--np-glow-v, color-mix(in srgb, var(--cyan) 34%, transparent));
         transition: transform 180ms ease, --np-accent 360ms ease, --np-glow 360ms ease;
         display: grid;
         gap: clamp(24px, 3vw, 40px);
@@ -612,13 +612,13 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         position: relative;
         cursor: pointer;
         color: var(--cyan);
-        border: 1px solid rgba(56, 225, 255, 0.34);
-        background: rgba(56, 225, 255, 0.08);
+        border: 1px solid color-mix(in srgb, var(--cyan) 34%, transparent);
+        background: color-mix(in srgb, var(--cyan) 8%, transparent);
         transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
       }
       .dl-pill:hover:not(:disabled) {
-        border-color: rgba(56, 225, 255, 0.58);
-        background: rgba(56, 225, 255, 0.14);
+        border-color: color-mix(in srgb, var(--cyan) 58%, transparent);
+        background: color-mix(in srgb, var(--cyan) 14%, transparent);
       }
       .dl-pill.is-done {
         color: var(--success);
@@ -695,8 +695,8 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         background: linear-gradient(
           90deg,
           var(--np-accent),
-          var(--violet) var(--progress, 0%),
-          rgba(148, 197, 255, 0.16) var(--progress, 0%)
+          var(--aqua) var(--progress, 0%),
+          color-mix(in srgb, var(--text) 16%, transparent) var(--progress, 0%)
         );
       }
       .range::-webkit-slider-thumb {
@@ -841,7 +841,7 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         position: absolute;
         inset: 0;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.55);
+        border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent);
         opacity: 0;
         pointer-events: none;
       }
@@ -970,8 +970,8 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         font-size: 1.1rem;
       }
       .upnext__item:hover {
-        background: rgba(56, 225, 255, 0.06);
-        border-color: rgba(56, 225, 255, 0.16);
+        background: color-mix(in srgb, var(--cyan) 6%, transparent);
+        border-color: color-mix(in srgb, var(--cyan) 16%, transparent);
       }
       .upnext__text {
         display: grid;
@@ -1013,13 +1013,13 @@ import { isSwipeDismiss, swipeDismissOffset } from '../core/swipe-dismiss';
         display: grid;
         place-items: center;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.2);
-        box-shadow: 0 0 60px rgba(56, 225, 255, 0.12) inset;
+        border: 1px solid color-mix(in srgb, var(--cyan) 20%, transparent);
+        box-shadow: 0 0 60px color-mix(in srgb, var(--cyan) 12%, transparent) inset;
       }
       .empty__orb img {
         width: 96px;
         opacity: 0.75;
-        filter: drop-shadow(0 0 20px rgba(56, 225, 255, 0.35));
+        filter: drop-shadow(0 0 20px color-mix(in srgb, var(--cyan) 35%, transparent));
       }
       .empty h2 {
         margin: 0;

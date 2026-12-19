@@ -648,6 +648,10 @@ class StatocystPlugin : Plugin() {
         }
     }
 
+    private companion object {
+        const val UPCOMING_LIMIT = 50
+    }
+
     private fun startTicker() {
         if (ticking) return
         ticking = true
@@ -675,6 +679,7 @@ class StatocystPlugin : Plugin() {
         c.playerError != null -> "error"
         c.mediaItemCount == 0 -> "idle"
         c.playbackState == Player.STATE_ENDED -> "ended"
+        c.isPlaying -> "playing"
         c.playbackState == Player.STATE_BUFFERING -> if (c.playWhenReady) "buffering" else "paused"
         c.playbackState == Player.STATE_READY -> if (c.playWhenReady) "playing" else "paused"
         else -> "paused"
@@ -693,6 +698,21 @@ class StatocystPlugin : Plugin() {
         .put("mediaForm", QueueItems.mediaFormOf(c.currentMediaItem))
         .put("presentation", VideoPresentation.mode)
         .put("videoAvailable", QueueItems.videoAvailableOf(c.currentMediaItem))
+        .put("upcoming", upcomingJson(c))
+
+    /** Entry ids that play after the current one, in the player's shuffled order; null when not shuffling. */
+    private fun upcomingJson(c: MediaController): JSArray? {
+        if (!c.shuffleModeEnabled || c.mediaItemCount == 0) return null
+        val timeline = c.currentTimeline
+        val ids = JSArray()
+        var i = timeline.getNextWindowIndex(c.currentMediaItemIndex, Player.REPEAT_MODE_OFF, true)
+        var guard = 0
+        while (i != C.INDEX_UNSET && guard++ < UPCOMING_LIMIT) {
+            ids.put(c.getMediaItemAt(i).mediaId)
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+        }
+        return ids
+    }
 
     private fun queueJson(c: MediaController): JSObject {
         val entries = JSArray()
@@ -700,7 +720,10 @@ class StatocystPlugin : Plugin() {
             val item = c.getMediaItemAt(i)
             entries.put(JSObject().put("entryId", item.mediaId).put("trackId", QueueItems.trackIdOf(item)))
         }
-        return JSObject().put("entries", entries).put("currentEntryId", c.currentMediaItem?.mediaId)
+        return JSObject()
+            .put("entries", entries)
+            .put("currentEntryId", c.currentMediaItem?.mediaId)
+            .put("upcoming", upcomingJson(c))
     }
 
     private fun emitState(c: MediaController) = notifyListeners("playerState", stateJson(c))
@@ -803,7 +826,11 @@ class StatocystPlugin : Plugin() {
     fun skipPrevious(call: PluginCall) {
         withController(call) { c ->
             // Within the first seconds, step back a track; otherwise restart this one.
-            if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem()
+            if (net.christopherrutherford.statocyst.media.QueueNavigation.shouldRestart(c.currentPosition, c.hasPreviousMediaItem())) {
+                c.seekTo(0)
+            } else {
+                c.seekToPreviousMediaItem()
+            }
             c.play()
             call.resolve()
         }

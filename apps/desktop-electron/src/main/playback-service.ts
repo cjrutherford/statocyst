@@ -350,6 +350,13 @@ export class PlaybackService {
       repeat: state.queue.repeat,
       context,
       active: context === this.activeContext,
+      ...(state.queue.shuffle
+        ? {
+            upcomingEntryIds: state.queue.shuffleRemaining.filter((id) =>
+              state.queue.entries.some((entry) => entry.entryId === id),
+            ),
+          }
+        : {}),
     };
   }
 

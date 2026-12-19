@@ -1006,7 +1006,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
       .podcast-tab__count {
         padding: 0 6px;
         border-radius: 999px;
-        background: rgba(56, 225, 255, 0.14);
+        background: color-mix(in srgb, var(--cyan) 14%, transparent);
         color: var(--cyan);
         font-size: 0.66rem;
       }
@@ -1430,8 +1430,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         border-color: var(--line);
       }
       .episode.is-playing {
-        background: rgba(56, 225, 255, 0.055);
-        border-color: rgba(56, 225, 255, 0.22);
+        background: color-mix(in srgb, var(--cyan) 5.5%, transparent);
+        border-color: color-mix(in srgb, var(--cyan) 22%, transparent);
       }
       .episode__play {
         width: 38px;
@@ -1673,8 +1673,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
       .badge {
         border-radius: 999px;
         padding: 1px 7px;
-        border: 1px solid rgba(56, 225, 255, 0.28);
-        background: rgba(56, 225, 255, 0.08);
+        border: 1px solid color-mix(in srgb, var(--cyan) 28%, transparent);
+        background: color-mix(in srgb, var(--cyan) 8%, transparent);
         color: var(--cyan);
         font-size: 0.64rem;
       }
@@ -1873,8 +1873,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         border: 1px solid var(--line);
         border-radius: calc(var(--radius) + 6px);
         background:
-          radial-gradient(circle at 88% 18%, rgba(167, 139, 250, 0.16), transparent 34%),
-          radial-gradient(circle at 6% 100%, rgba(56, 225, 255, 0.13), transparent 38%),
+          radial-gradient(circle at 88% 18%, color-mix(in srgb, var(--violet) 16%, transparent), transparent 34%),
+          radial-gradient(circle at 6% 100%, color-mix(in srgb, var(--cyan) 13%, transparent), transparent 38%),
           linear-gradient(135deg, var(--surface-2), var(--surface-1));
         box-shadow: var(--shadow);
         overflow: hidden;
@@ -1885,8 +1885,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         inset: auto -8% -45% 38%;
         height: 220px;
         border-radius: 50%;
-        border: 1px solid rgba(56, 225, 255, 0.12);
-        box-shadow: 0 0 0 34px rgba(56, 225, 255, 0.035), 0 0 0 70px rgba(167, 139, 250, 0.025);
+        border: 1px solid color-mix(in srgb, var(--cyan) 12%, transparent);
+        box-shadow: 0 0 0 34px color-mix(in srgb, var(--cyan) 3.5%, transparent), 0 0 0 70px color-mix(in srgb, var(--violet) 2.5%, transparent);
         pointer-events: none;
       }
       .discovery-hero__copy {
@@ -1923,8 +1923,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         transition: border-color 140ms ease, box-shadow 140ms ease;
       }
       .search-shell:focus-within {
-        border-color: rgba(56, 225, 255, 0.52);
-        box-shadow: 0 0 0 3px rgba(56, 225, 255, 0.1);
+        border-color: color-mix(in srgb, var(--cyan) 52%, transparent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 10%, transparent);
       }
       .search-shell__icon {
         flex: 0 0 auto;
@@ -1986,7 +1986,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         gap: 13px;
         align-items: center;
         padding: 12px;
-        border: 1px solid rgba(56, 225, 255, 0.18);
+        border: 1px solid color-mix(in srgb, var(--cyan) 18%, transparent);
         border-radius: var(--radius);
         background: rgba(4, 12, 26, 0.36);
         backdrop-filter: blur(14px);
@@ -2155,8 +2155,8 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         place-items: center;
         border-radius: 50%;
         color: var(--cyan);
-        background: radial-gradient(circle at 35% 30%, rgba(56, 225, 255, 0.24), rgba(167, 139, 250, 0.12));
-        border: 1px solid rgba(56, 225, 255, 0.18);
+        background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--cyan) 24%, transparent), color-mix(in srgb, var(--violet) 12%, transparent));
+        border: 1px solid color-mix(in srgb, var(--cyan) 18%, transparent);
       }
       .category-card__name {
         font-size: 0.84rem;
@@ -2221,9 +2221,9 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
         border-radius: 8px;
         background: linear-gradient(
           90deg,
-          rgba(148, 197, 255, 0.06) 20%,
-          rgba(148, 197, 255, 0.15) 38%,
-          rgba(148, 197, 255, 0.06) 56%
+          color-mix(in srgb, var(--text) 6%, transparent) 20%,
+          color-mix(in srgb, var(--text) 15%, transparent) 38%,
+          color-mix(in srgb, var(--text) 6%, transparent) 56%
         );
         background-size: 400% 100%;
         animation: skeleton-shimmer 1.5s ease infinite;
