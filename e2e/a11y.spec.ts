@@ -122,6 +122,12 @@ async function audit(page: Page): Promise<AuditViolation[]> {
 
     // 5. Text contrast against the nearest opaque background.
     const parse = (color: string): [number, number, number, number] => {
+      // Chromium serialises color-mix() results as `color(srgb r g b / a)` with 0-1 channels.
+      const srgb = color.match(/^color\(srgb\s+([^)]+)\)/);
+      if (srgb) {
+        const parts = srgb[1].split(/[ /]+/).filter(Boolean).map(Number);
+        return [parts[0] * 255, parts[1] * 255, parts[2] * 255, parts[3] ?? 1];
+      }
       const match = color.match(/rgba?\(([^)]+)\)/);
       if (!match) return [0, 0, 0, 1];
       const parts = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
@@ -232,6 +238,19 @@ test.describe('accessibility', () => {
     // Drive the real UI path so the store refreshes after the import.
     await page.getByRole('button', { name: /Load demo library/i }).click();
     await page.waitForSelector('.track-row', { timeout: 30_000 });
+    // Importing no longer auto-queues; queue the library so the player bar has a current track.
+    await page.evaluate(async () => {
+      const api = (
+        window as unknown as {
+          statocyst: {
+            library: { listTracks(): Promise<{ id: string }[]> };
+            playback: { command(command: unknown): Promise<unknown> };
+          };
+        }
+      ).statocyst;
+      const trackIds = (await api.library.listTracks()).map((track) => track.id);
+      await api.playback.command({ type: 'enqueue', trackIds, position: 'end' });
+    });
   });
 
   test.afterAll(async () => {

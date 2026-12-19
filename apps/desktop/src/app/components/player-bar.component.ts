@@ -676,7 +676,7 @@ import { formatDuration } from '../core/format';
           gap: 0;
         }
         .player__controls .icon-btn {
-          min-width: 40px;
+          min-width: 44px;
         }
         .player__transport {
           grid-area: transport;

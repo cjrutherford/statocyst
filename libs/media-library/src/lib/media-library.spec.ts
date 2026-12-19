@@ -41,7 +41,14 @@ describe('local media import', () => {
   });
 
   it('reads real MP3, FLAC, OGG and WAV fixtures with metadata and artwork', async () => {
-    const result = await scanPaths([fixtures]);
+    // Scan copies of the audio only: CI's fixtures folder may hold a cover.jpg, which the
+    // folder-art fallback would hand to the OGG fixture that carries no embedded art.
+    const dir = await tempDir();
+    const { readdir } = await import('node:fs/promises');
+    for (const name of await readdir(fixtures)) {
+      if (/\.(mp3|flac|ogg|wav)$/i.test(name)) await copyFile(join(fixtures, name), join(dir, name));
+    }
+    const result = await scanPaths([dir]);
     expect(result.rejected).toEqual([]);
     expect(result.tracks).toHaveLength(4);
     const byExtension = new Map(result.tracks.map((track) => [track.ext, track]));

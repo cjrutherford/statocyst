@@ -383,9 +383,9 @@ import { formatDuration, formatLongDuration, pluralize } from '../core/format';
           gap: 0;
         }
         .queue__actions .icon-btn {
-          width: 32px;
-          height: 32px;
-          min-width: 32px;
+          width: 44px;
+          height: 44px;
+          min-width: 44px;
           padding: 0;
         }
         .queue__time {
