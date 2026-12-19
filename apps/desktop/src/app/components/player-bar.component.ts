@@ -708,10 +708,10 @@ export class PlayerBarComponent {
   private suppressClick = false;
 
   protected readonly podcastMode = computed(() => {
-    // The active track is authoritative; the podcast store's active flag can
-    // lag after switching back to music. The track also tells the bar which
-    // player owns it, so a podcast opens the podcast screen, never music.
-    const track = this.playback.track();
+    // The music store's track is authoritative only while that store owns the
+    // player; once a podcast takes over it is told it is inactive.
+    const music = this.playback.snapshot();
+    const track = music.active ? music.track : null;
     if (track) return track.mediaKind === 'podcast' || track.sourceKind === 'podcast';
     return this.podcastPlayback.active();
   });

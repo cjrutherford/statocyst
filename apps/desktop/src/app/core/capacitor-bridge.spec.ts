@@ -204,9 +204,108 @@ describe('CapacitorBridge native state mirroring', () => {
     bridge.tracks.set('ep1', { id: 'ep1', title: 'Ep', mediaKind: 'podcast' });
     const events: any[] = [];
     bridge.playback.onEvent((e: any) => events.push(e));
+    bridge.adoptNativeQueue({ entries: [{ entryId: 'e1', trackId: 'ep1' }], currentEntryId: 'e1' });
     bridge.adoptNativeState(nativeState({ state: 'playing' }));
-    const state = events.find((e) => e.type === 'stateChanged');
+    const state = events.filter((e) => e.type === 'stateChanged').pop();
     expect(state.snapshot.context).toBe('podcast');
+  });
+});
+
+describe('CapacitorBridge context ownership', () => {
+  const nativeState = (over: object = {}) => ({
+    state: 'playing', entryId: 'e1', trackId: 'ep1', positionMs: 0, durationMs: 1000,
+    shuffle: false, repeat: 'off', ...over,
+  });
+  const setup = () => {
+    install();
+    const bridge: any = new CapacitorBridge();
+    bridge.tracks.set('ep1', { id: 'ep1', title: 'Ep', mediaKind: 'podcast' });
+    bridge.tracks.set('song', { id: 'song', title: 'Judith', mediaKind: 'music' });
+    const events: any[] = [];
+    bridge.playback.onEvent((e: any) => events.push(e));
+    const states = () => events.filter((e) => e.type === 'stateChanged').map((e) => e.snapshot);
+    // An external podcast start reports the native queue holding the episode.
+    const podcastQueue = () =>
+      bridge.adoptNativeQueue({ entries: [{ entryId: 'e1', trackId: 'ep1' }], currentEntryId: 'e1' });
+    podcastQueue();
+    return { bridge, events, states, podcastQueue };
+  };
+
+  it('music started while a podcast plays leaves the podcast context inactive', async () => {
+    const { bridge, states } = setup();
+    bridge.adoptNativeState(nativeState());
+    expect(bridge.activeContext).toBe('podcast');
+    bridge.pushQueueToNative = vi.fn(async () => {
+      // Native still reports the outgoing podcast while the queue is swapped.
+      bridge.adoptNativeState(nativeState({ state: 'paused' }));
+    });
+    await bridge.switchContext('music');
+    bridge.adoptNativeState(nativeState({ trackId: 'song', entryId: 'm1' }));
+    expect(bridge.activeContext).toBe('music');
+    const last = states().pop();
+    expect(last).toMatchObject({ context: 'music', active: true });
+    expect(last.track?.id).toBe('song');
+    const podcast = states().filter((s) => s.context === 'podcast').pop();
+    expect(podcast.active).toBe(false);
+  });
+
+  it('podcast started while music is active takes over and reaches playing', async () => {
+    const { bridge, states, podcastQueue } = setup();
+    bridge.adoptNativeState(nativeState({ state: 'buffering', trackId: 'song', entryId: 'm1' }));
+    expect(bridge.activeContext).toBe('music');
+    podcastQueue();
+    bridge.adoptNativeState(nativeState({ state: 'buffering' }));
+    expect(bridge.activeContext).toBe('podcast');
+    expect(states().find((s) => s.context === 'music' && !s.active)).toBeTruthy();
+    bridge.adoptNativeState(nativeState({ state: 'playing' }));
+    const last = states().pop();
+    expect(last).toMatchObject({ context: 'podcast', active: true, state: 'playing' });
+  });
+
+  it('podcast to music: late podcast events after the switch do not pull the context back', async () => {
+    const { bridge, states, podcastQueue } = setup();
+    bridge.adoptNativeState(nativeState());
+    expect(bridge.snapshot.track?.id).toBe('ep1');
+    bridge.pushQueueToNative = vi.fn(async () => undefined);
+    await bridge.switchContext('music');
+    // Native reports the music queue it was handed.
+    bridge.adoptNativeQueue({ entries: [{ entryId: 'm1', trackId: 'song' }], currentEntryId: 'm1' });
+    // Native events queued before the switch land after it resolved.
+    bridge.adoptNativeState(nativeState({ state: 'paused' }));
+    bridge.adoptNativeState(nativeState({ state: 'buffering', trackId: 'song', entryId: 'm1' }));
+    bridge.adoptNativeState(nativeState({ state: 'playing', trackId: 'song', entryId: 'm1' }));
+    expect(bridge.activeContext).toBe('music');
+    expect(states().pop()).toMatchObject({ context: 'music', active: true, state: 'playing' });
+    expect(states().filter((s) => s.context === 'podcast').pop().active).toBe(false);
+    // A late podcast event after the new music track was reported is still stale.
+    bridge.adoptNativeState(nativeState({ state: 'paused' }));
+    expect(bridge.activeContext).toBe('music');
+    expect(states().pop()).toMatchObject({ context: 'music', active: true });
+    // An external podcast start afterwards still works.
+    podcastQueue();
+    bridge.adoptNativeState(nativeState({ state: 'playing' }));
+    expect(bridge.activeContext).toBe('podcast');
+  });
+
+  it('music playing from the queue native reported while the podcast context is active recovers to music', () => {
+    const { bridge, states } = setup();
+    bridge.adoptNativeState(nativeState());
+    expect(bridge.activeContext).toBe('podcast');
+    // A corrupted session: native plays music while the renderer thinks podcast.
+    bridge.adoptNativeQueue({ entries: [{ entryId: 'm1', trackId: 'song' }], currentEntryId: 'm1' });
+    bridge.adoptNativeState(nativeState({ trackId: 'song', entryId: 'm1' }));
+    expect(bridge.activeContext).toBe('music');
+    expect(states().pop()).toMatchObject({ context: 'music', active: true });
+    expect(states().filter((s) => s.context === 'podcast').pop().active).toBe(false);
+    expect(bridge.contexts.music.entries.map((e: any) => e.entryId)).toEqual(['m1']);
+    expect(bridge.contexts.podcast.entries).toEqual([]);
+  });
+
+  it('a stale buffering podcast recovers to playing on a position tick', () => {
+    const { bridge, states } = setup();
+    bridge.adoptNativeState(nativeState({ state: 'buffering' }));
+    bridge.adoptNativePosition({ positionMs: 2000, durationMs: 1000 });
+    expect(states().pop()).toMatchObject({ context: 'podcast', state: 'playing' });
   });
 });
 
