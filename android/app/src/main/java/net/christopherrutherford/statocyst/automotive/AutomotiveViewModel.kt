@@ -232,6 +232,10 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
             mediaController.pause()
             return
         }
+        // A failed Jellyfin stream retains its queue in STATE_IDLE until an explicit retry.
+        if (mediaController.playbackState == Player.STATE_IDLE && mediaController.mediaItemCount > 0) {
+            mediaController.prepare()
+        }
         if (mediaController.playbackState == Player.STATE_ENDED) mediaController.seekTo(0)
         mediaController.play()
     }
