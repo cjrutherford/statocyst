@@ -60,11 +60,20 @@ None of these needs accounts. Ask for them in one session each.
 7. **Monitoring and hardening:** Alertmanager delivery (email or phone), node exporter + certificate probe, fail2ban ban actions on, log shipping, Postgres backup tested by an actual restore (`docs/runbook.md` → Backup and restore).
 8. **Run the load test** from another machine against the VPS (`docs/load-test.md`).
 
+## Complimentary beta acceptance
+
+1. In the staging relay admin dashboard grant access to a fresh tester email. Record the UTC cutoff. Use a different browser profile to sign in through Optimistic Tanuki with that address. Confirm **Complimentary** without providing a payment method.
+2. In Jellyfin → Dashboard → Plugins → Repositories add `https://raw.githubusercontent.com/cjrutherford/statocyst-relay-plugin/main/manifest-beta.json`. Install Statocyst Relay v0.2.0-beta.1 or later and restart Jellyfin. The stable v0.1.1 catalog supports manual linking only.
+3. Enable the relay and choose **Sign in with statocyst.app**. Approve the displayed code using the invited account. Verify the server appears online. For manual setup enter the plugin link code on Relay → Servers, then pair the app with a separate device code.
+4. Sign in to Statocyst with that account. Check Settings → Jellyfin, authenticate to Jellyfin if prompted, sync, then stream two uncached tracks and seek on mobile data. Record time from invitation to playback.
+5. Revoke the grant. Verify a new tunnel is denied. Restore it and verify streaming resumes. In a separate test let the grant expire and confirm checkout appears. For an overlapping paid subscription verify the billing portal stays available.
+6. Run `scripts/beta-acceptance.sh 12.4` for the local automated checks. Install app dependencies first. The command expects sibling checkouts of statocyst-relay and statocyst-relay-plugin. For separate worktrees set STATOCYST_RELAY_REPO and STATOCYST_RELAY_PLUGIN_REPO to their absolute paths. Run with Docker on a clean test host. The provider doubles and the independent streaming stack do not replace the staging journey above.
+
 ## Part 5. Live verification in Stripe test mode (Owner)
 
 Target from the design: paid sign-up to playback in under 5 minutes.
 
-1. Sign up at `<domain>` by magic link; confirm the email arrives and isn't spam.
+1. Sign in through Optimistic Tanuki using a test account without a grant.
 2. Subscribe with Stripe test card `4242 4242 4242 4242`; dashboard shows Active.
 3. Install the plugin on your Jellyfin (from the repo manifest), enter the link code in the dashboard; the server shows connected.
 4. In the Android app: Settings → Jellyfin → Relay → pair with the code shown by the plugin, add `https://<tunnel host>` as a server, play a track, seek, download one.

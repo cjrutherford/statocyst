@@ -18,6 +18,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import androidx.media3.session.SessionError
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,7 +76,9 @@ data class AutomotiveUiState(
     val durationMs: Long = 0,
     val upNext: List<AutomotiveTrack> = emptyList(),
     val currentIsFavorite: Boolean = false,
-    val drivingRestricted: Boolean = false,
+    val drivingRestricted: Boolean = true,
+    val needsSignIn: Boolean = false,
+    val historyEnabled: Boolean = false,
     val recommendationsStale: Boolean = false,
     val offline: Boolean = false,
     val error: String? = null,
@@ -100,7 +103,9 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
         application.getSharedPreferences("statocyst", Context.MODE_PRIVATE)
     }
 
-    private val _state = MutableStateFlow(AutomotiveUiState())
+    private val _state = MutableStateFlow(AutomotiveUiState(
+        drivingRestricted = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUTOMOTIVE),
+    ))
     val state = _state.asStateFlow()
 
     private val driving = DrivingStateMonitor(app)
@@ -131,7 +136,10 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refreshPlayback()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshPlayback()
-        override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPlayback()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) _state.update { it.copy(needsSignIn = false) }
+            refreshPlayback()
+        }
     }
 
     init {
@@ -154,6 +162,11 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun returnedFromSetup() {
+        _state.update { it.copy(needsSignIn = false) }
+        loadLibrary()
+    }
+
     fun selectTab(tab: AutomotiveTab) {
         _state.update { it.copy(tab = tab) }
     }
@@ -169,6 +182,8 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
                         loading = false,
                         mixes = loaded.mixes,
                         recent = loaded.recent,
+                        historyEnabled = app.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
+                            .getString("listeningHistory", "false") == "true",
                         favorites = loaded.favorites,
                         tracks = loaded.tracks,
                         radioSeeds = loaded.radioSeeds,
@@ -216,6 +231,10 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
         if (mediaController.isPlaying) {
             mediaController.pause()
             return
+        }
+        // A failed Jellyfin stream retains its queue in STATE_IDLE until an explicit retry.
+        if (mediaController.playbackState == Player.STATE_IDLE && mediaController.mediaItemCount > 0) {
+            mediaController.prepare()
         }
         if (mediaController.playbackState == Player.STATE_ENDED) mediaController.seekTo(0)
         mediaController.play()
@@ -265,7 +284,14 @@ class AutomotiveViewModel(application: Application) : AndroidViewModel(applicati
             app,
             ComponentName(app, PlaybackService::class.java),
         )
-        val future = MediaController.Builder(app, token).buildAsync()
+        val future = MediaController.Builder(app, token)
+            .setListener(object : MediaController.Listener {
+                override fun onError(controller: MediaController, sessionError: SessionError) {
+                    if (sessionError.code == SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED) {
+                        _state.update { it.copy(needsSignIn = true) }
+                    }
+                }
+            }).buildAsync()
         controllerFuture = future
         future.addListener(
             {

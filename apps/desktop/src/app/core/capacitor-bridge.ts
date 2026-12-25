@@ -1292,6 +1292,7 @@ export class CapacitorBridge {
     return {
       name: 'Statocyst',
       version: String(native?.version ?? '0.1.0'),
+      carSetup: native?.carSetup === true,
       electron: 'n/a (Capacitor)',
       chrome: navigator.userAgent,
       node: 'n/a',

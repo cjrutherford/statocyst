@@ -75,6 +75,9 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".AutomotiveSetupActivity" android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <!-- Custom Android Automotive OS surface. MainActivity launches this only
              when the device reports FEATURE_AUTOMOTIVE, so phones keep one icon. -->
         <activity

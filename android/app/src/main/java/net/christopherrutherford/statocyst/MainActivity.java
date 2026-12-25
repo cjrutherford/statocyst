@@ -54,7 +54,7 @@ public class MainActivity extends BridgeActivity {
         // Embedded Android Automotive gets the native Compose surface; the
         // projected Android Auto / CarPlay clients still use the media browse
         // tree and never launch this activity.
-        if (isAutomotive()) {
+        if (isAutomotive() && !(this instanceof AutomotiveSetupActivity)) {
             startActivity(new Intent(this, AutomotiveActivity.class));
             finish();
             return;

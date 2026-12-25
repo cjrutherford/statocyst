@@ -41,6 +41,7 @@ jobs:
       - name: Install the Electron binary and display libraries
         run: |
           node node_modules/electron/install.js
+          pnpm exec playwright install chromium --only-shell
           sudo apt-get update
           sudo apt-get install -y xvfb libasound2t64 libgbm1 libnss3 libgtk-3-0t64
       - name: Prepare audio fixtures
@@ -109,6 +110,11 @@ jobs:
         run: |
           pnpm exec nx build desktop --skip-nx-cache
           pnpm exec cap sync ios
+      - name: Check CarPlay browse and recovery states
+        run: |
+          swiftc -D CARPLAY_BROWSE_CHECKS ios/App/App/Plugin/RadioScorer.swift ios/App/App/Plugin/StatocystDatabase.swift ios/App/App/CarPlay/CarPlayBrowse.swift \
+            ios/CarPlayChecks/main.swift -o "$RUNNER_TEMP/carplay-checks" -lsqlite3
+          "$RUNNER_TEMP/carplay-checks"
       - name: Build for iOS Simulator (Debug)
         run: |
           xcodebuild \

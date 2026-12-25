@@ -216,13 +216,21 @@ class PlaybackService : MediaLibraryService() {
                 override fun onPlayerError(error: PlaybackException) {
                     android.util.Log.w(TAG, "player error: ${error.errorCodeName}", error)
                     val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                    val item = currentMediaItem
+                    val jellyfin = item?.mediaMetadata?.extras?.getBoolean(EXTRA_JELLYFIN_STREAM) == true
+                    val missing = http == 404 && jellyfin &&
+                        JellyfinSessions.forUri(this@PlaybackService, item?.localConfiguration?.uri?.toString()) == null
+                    if (PlaybackFailures.requiresSignIn(http, jellyfin, missing)) {
+                        pause()
+                        reportSignInNeeded()
+                        return
+                    }
                     if (PlaybackFailures.isNetworkLoss(error.errorCode, http)) {
                         recoverFromNetworkLoss(error)
                         return
                     }
                     // A copy on the device that is gone (evicted, or the cache was cleared) is streamed
                     // again, once, rather than treated as an unplayable song.
-                    val item = currentMediaItem
                     if (http == 404 && item != null && !isRemote(item) && vanishedTried.add(item.mediaId)) {
                         reloadFromSource(item)
                         return
@@ -413,6 +421,18 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Tells the car and notification why a song failed instead of just skipping it. */
+    private suspend fun missingSession(trackId: String): Boolean {
+        val track = dao.getById(trackId) ?: return false
+        if (!track.sourceKind.startsWith("jellyfin") || JellyfinSessions.forTrack(this, track) != null) return false
+        reportSignInNeeded()
+        return true
+    }
+
+    private fun reportSignInNeeded() {
+        val failure = PlaybackFailures.describe(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 401)
+        if (::librarySession.isInitialized) librarySession.sendError(SessionError(failure.sessionCode, failure.message))
+    }
+
     private fun reportFailure(error: PlaybackException) {
         val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
         val failure = PlaybackFailures.describe(error.errorCode, http)
@@ -803,6 +823,7 @@ class PlaybackService : MediaLibraryService() {
             .setIsBrowsable(false)
             .setExtras(android.os.Bundle().apply {
                 putString(QueueItems.EXTRA_TRACK_ID, trackId)
+                putBoolean(EXTRA_JELLYFIN_STREAM, prepared.remote && prepared.entity.sourceKind.startsWith("jellyfin"))
                 putString(QueueItems.EXTRA_MEDIA_FORM, prepared.mediaForm ?: prepared.entity.mediaForm)
                 putBoolean(
                     QueueItems.EXTRA_VIDEO_AVAILABLE,
@@ -1272,11 +1293,16 @@ class PlaybackService : MediaLibraryService() {
                 val at = ids?.indexOf(trackId!!) ?: -1
                 if (ids == null || at < 0) {
                     val single = listOfNotNull(resolveItem(only!!))
+                    if (single.isEmpty()) missingSession(trackId!!)
                     return@future MediaSession.MediaItemsWithStartPosition(single, 0, 0L)
                 }
                 val (windowIds, windowAt) = BrowseTree.window(ids, at)
                 val items = windowIds.mapNotNull { id ->
                     resolveItem(QueueItems.placeholder(QueueItems.newEntryId(), id))
+                }
+                if (items.none { QueueItems.trackIdOf(it) == trackId } && missingSession(trackId!!)) {
+                    contextTail = null
+                    return@future MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
                 }
                 // Dropped (unresolvable) items before the target shift its index.
                 val target = items.indexOfFirst { QueueItems.trackIdOf(it) == trackId }.coerceAtLeast(0)
@@ -1348,6 +1374,7 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         private const val TAG = "PlaybackService"
+        private const val EXTRA_JELLYFIN_STREAM = "statocyst.jellyfinStream"
         /** How many upcoming songs are fetched onto the device while the current one plays. */
         private const val PREFETCH_AHEAD = 5
         private const val POSITION_SAVE_MS = 5_000L

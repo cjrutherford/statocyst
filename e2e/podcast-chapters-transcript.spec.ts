@@ -229,13 +229,15 @@ test('falls back to in-feed chapters and virtualises a 20,000-cue transcript', a
   expect(await page.evaluate(() => document.querySelectorAll('*').length)).toBeLessThan(8000);
 
   // Playback walks through the cues; the active one stays rendered and in view.
-  await expect(transcript.locator('.cue[aria-current="true"]')).toHaveCount(1, { timeout: 20_000 });
-  const inView = await transcript.locator('.cue[aria-current="true"]').evaluate((el) => {
+  const activeCue = transcript.locator('.cue[aria-current="true"]');
+  await expect(activeCue).toHaveCount(1, { timeout: 20_000 });
+  // The virtual window updates after render. Re-resolve the moving cue while scrolling settles.
+  await expect.poll(() => activeCue.evaluateAll(([el]) => {
+    if (!el) return false;
     const box = el.getBoundingClientRect();
     const scroller = el.closest('.transcript__scroll')!.getBoundingClientRect();
     return box.bottom > scroller.top && box.top < scroller.bottom;
-  });
-  expect(inView).toBe(true);
+  })).toBe(true);
 
   if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/transcript-20k-1280.png` });
 

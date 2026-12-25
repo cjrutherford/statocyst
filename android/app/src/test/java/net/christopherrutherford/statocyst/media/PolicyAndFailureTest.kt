@@ -8,6 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PolicyAndFailureTest {
+    @Test fun stopOnlyForRejectedJellyfinCredentials() {
+        assertTrue(PlaybackFailures.requiresSignIn(401, true))
+        assertTrue(PlaybackFailures.requiresSignIn(403, true))
+        assertFalse(PlaybackFailures.requiresSignIn(404, true))
+        assertTrue(PlaybackFailures.requiresSignIn(404, true, missingSession = true))
+        assertFalse(PlaybackFailures.requiresSignIn(401, false))
+    }
     private val own = "net.christopherrutherford.statocyst"
 
     @Test

@@ -24,6 +24,6 @@ class AutomotiveActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val COLOR_ABYSS = 0xFF050A18.toInt()
+        const val COLOR_ABYSS = 0xFF07131D.toInt()
     }
 }

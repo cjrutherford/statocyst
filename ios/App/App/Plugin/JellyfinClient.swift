@@ -113,7 +113,7 @@ enum JellyfinSessions {
     }
 
     static func forTrack(_ track: MediaItemEntity) -> JellyfinSession? {
-        return get(track.serverId) ?? all().first
+        return track.serverId.isEmpty ? all().first : get(track.serverId)
     }
 
     static func forUri(_ uri: String?) -> JellyfinSession? {
