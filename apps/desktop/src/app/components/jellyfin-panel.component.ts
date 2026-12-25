@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  input,
   OnDestroy,
   OnInit,
   signal,
@@ -15,7 +16,7 @@ import { RelayStore } from '../core/relay.store';
 import { ServerSyncService } from '../core/server-sync.service';
 import { ShareStore } from '../core/share.store';
 import { ToastStore } from '../core/toast.store';
-import { isWebPlatform } from '../core/bridge';
+import { isWebPlatform, nativePlatform } from '../core/bridge';
 
 /**
  * Single home for all Jellyfin management (add servers, sign in, Quick Connect,
@@ -192,6 +193,7 @@ import { isWebPlatform } from '../core/bridge';
                   autocapitalize="none"
                   spellcheck="false"
                   placeholder="abcde12345.tunnel.example.net"
+                  aria-describedby="relay-feedback"
                   [value]="relayHost()"
                   [attr.aria-invalid]="relay.state() === 'error' ? 'true' : null"
                   (input)="relayHost.set($any($event.target).value); relay.reset()"
@@ -348,12 +350,18 @@ import { isWebPlatform } from '../core/bridge';
       }
       .server-form .field {
         flex: 1;
-        min-width: 160px;
+        min-width: min(100%, 160px);
       }
       .server-form__url {
         min-width: 220px;
       }
+      .server-form .field, .server-form input, .server-form .btn {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
       .server-form input {
+        min-width: 0;
+        min-height: 44px;
         background: var(--surface-1);
         color: var(--text);
         border: 1px solid var(--line);
@@ -365,8 +373,8 @@ import { isWebPlatform } from '../core/bridge';
         box-sizing: border-box;
       }
       .server-form input:focus {
-        outline: none;
-        border-color: color-mix(in srgb, var(--cyan) 50%, transparent);
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 12%, transparent);
       }
       .field {
@@ -518,7 +526,7 @@ import { isWebPlatform } from '../core/bridge';
         color: var(--cyan);
       }
       .relay__host {
-        min-width: 240px;
+        min-width: min(100%, 240px);
       }
       .relay__code {
         max-width: 190px;
@@ -531,7 +539,7 @@ import { isWebPlatform } from '../core/bridge';
       }
       .relay__facts {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
         gap: 10px 16px;
         margin: 0;
       }
@@ -590,6 +598,7 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
 
   protected readonly relayHost = signal('');
   protected readonly relayCode = signal('');
+  readonly carSetup = input(false);
   protected readonly relayDevice = signal('Statocyst Desktop');
   protected readonly canPair = computed(
     () =>
@@ -613,6 +622,9 @@ export class JellyfinPanelComponent implements OnInit, OnDestroy {
   private quickConnectStartedAt = 0;
 
   ngOnInit(): void {
+    const platform = nativePlatform();
+    if (this.carSetup()) this.relayDevice.set('Statocyst Car');
+    else if (platform) this.relayDevice.set(platform === 'ios' ? 'Statocyst iOS' : 'Statocyst Android');
     void this.relay.init();
     void this.shares
       .ensureLoaded()

@@ -1,9 +1,22 @@
 package net.christopherrutherford.statocyst.automotive
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import net.christopherrutherford.statocyst.AutomotiveSetupActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,9 +79,19 @@ import coil.compose.AsyncImage
 @Composable
 fun AutomotiveApp(viewModel: AutomotiveViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val embedded = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUTOMOTIVE)
+    val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.returnedFromSetup()
+    }
     StatocystAutomotiveTheme {
         AutomotiveRoot(
             state = state,
+            onSetup = if (!embedded) null else { ->
+                if (embedded && !viewModel.state.value.drivingRestricted) {
+                    setup.launch(Intent(context, AutomotiveSetupActivity::class.java))
+                }
+            },
             onSelectTab = viewModel::selectTab,
             onPlayMix = viewModel::playMix,
             onPlayRecent = viewModel::playRecent,
@@ -86,6 +109,7 @@ fun AutomotiveApp(viewModel: AutomotiveViewModel = viewModel()) {
 @Composable
 private fun AutomotiveRoot(
     state: AutomotiveUiState,
+    onSetup: (() -> Unit)?,
     onSelectTab: (AutomotiveTab) -> Unit,
     onPlayMix: (AutomotiveMix) -> Unit,
     onPlayRecent: (AutomotiveRecent) -> Unit,
@@ -111,7 +135,9 @@ private fun AutomotiveRoot(
             )
             .padding(14.dp),
     ) {
-        val compact = maxWidth < 900.dp
+        val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
+        val compact = maxWidth < 900.dp || fontScale > 1.3f
+        val sidebarWidth = minOf(maxWidth * 0.4f, (if (compact) 148.dp else 168.dp) + 108.dp * (fontScale - 1f))
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -120,9 +146,10 @@ private fun AutomotiveRoot(
                 ) {
                     Sidebar(
                         selected = state.tab,
+                        onSetup = if (state.drivingRestricted) null else onSetup,
                         onSelect = onSelectTab,
                         compact = true,
-                        modifier = Modifier.width(140.dp).fillMaxHeight(),
+                        modifier = Modifier.width(sidebarWidth).fillMaxHeight(),
                     )
                     MainContent(
                         state = state,
@@ -149,8 +176,9 @@ private fun AutomotiveRoot(
             ) {
                 Sidebar(
                     selected = state.tab,
+                    onSetup = if (state.drivingRestricted) null else onSetup,
                     onSelect = onSelectTab,
-                    modifier = Modifier.width(168.dp).fillMaxHeight(),
+                    modifier = Modifier.width(sidebarWidth).fillMaxHeight(),
                 )
                 MainContent(
                     state = state,
@@ -176,6 +204,7 @@ private fun AutomotiveRoot(
 
 @Composable
 private fun Sidebar(
+    onSetup: (() -> Unit)?,
     selected: AutomotiveTab,
     onSelect: (AutomotiveTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -186,6 +215,7 @@ private fun Sidebar(
             .clip(RoundedCornerShape(22.dp))
             .background(AutomotiveColors.Panel)
             .border(1.dp, AutomotiveColors.Line, RoundedCornerShape(22.dp))
+            .verticalScroll(rememberScrollState())
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -193,40 +223,24 @@ private fun Sidebar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                AutomotiveColors.CyanSoft,
-                                AutomotiveColors.CyanDeep,
-                                AutomotiveColors.VioletDeep,
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("S", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AutomotiveColors.Abyss)
-            }
-            Column {
-                Text(
-                    "Statocyst",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AutomotiveColors.Text,
-                )
-                if (!compact) {
-                    Text(
-                        "Bathypelagic audio",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AutomotiveColors.MutedDim,
-                    )
-                }
-            }
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(net.christopherrutherford.statocyst.R.drawable.statocyst_mark),
+                contentDescription = null,
+                modifier = Modifier.size(if (compact) 26.dp else 34.dp),
+            )
+            Text(
+                "Statocyst",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = if (compact) 13.sp else 17.sp,
+                style = MaterialTheme.typography.titleMedium,
+                color = AutomotiveColors.Text,
+            )
         }
 
-        Spacer(Modifier.height(12.dp))
+        if (onSetup != null) {
+            Button(onClick = onSetup) { Text("Setup") }
+        }
         NavItem("For you", Icons.Filled.Home, selected == AutomotiveTab.FOR_YOU) {
             onSelect(AutomotiveTab.FOR_YOU)
         }
@@ -240,12 +254,6 @@ private fun Sidebar(
             onSelect(AutomotiveTab.RADIO)
         }
 
-        Spacer(Modifier.weight(1f))
-        Text(
-            "Local catalog · on this car",
-            style = MaterialTheme.typography.labelLarge,
-            color = AutomotiveColors.MutedDim,
-        )
     }
 }
 
@@ -260,13 +268,15 @@ private fun NavItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (active) Color(0x1238E1FF) else Color.Transparent)
+            .background(if (active) Color(0x124CC3FF) else Color.Transparent)
             .border(
                 1.dp,
                 if (active) AutomotiveColors.LineStrong else Color.Transparent,
                 RoundedCornerShape(12.dp),
             )
-            .clickable(onClick = onClick)
+            .semantics { selected = active }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -303,6 +313,13 @@ private fun MainContent(
                 "Browsing is limited. Park to open the full library.",
             )
         }
+        if (state.needsSignIn || (!state.loading && state.tracks.isEmpty())) {
+            StatusBanner(
+                Icons.Filled.Refresh,
+                if (state.needsSignIn) "Sign in to Jellyfin again" else "Connect Jellyfin",
+                if (state.drivingRestricted) "Park to set up Jellyfin." else "Open Setup to sign in and sync this car.",
+            )
+        }
         if (state.offline) {
             StatusBanner(
                 Icons.Filled.CloudOff,
@@ -310,11 +327,11 @@ private fun MainContent(
                 "Local and downloaded audio only.",
             )
         }
-        if (state.recommendationsStale) {
+        if (state.recommendationsStale && state.tracks.isNotEmpty() && !state.needsSignIn) {
             StatusBanner(
                 Icons.Filled.Refresh,
                 "Mix may be out of date",
-                "Open Statocyst on your phone to refresh For you.",
+                "Sync your library in Setup while parked.",
             )
         }
         when (state.tab) {
@@ -332,6 +349,8 @@ private fun ColumnScope.ForYouTab(
     onPlayMix: (AutomotiveMix) -> Unit,
     onPlayRecent: (AutomotiveRecent) -> Unit,
 ) {
+    val scale = LocalDensity.current.fontScale
+    val columns = if (scale > 1.25f || state.mixes.size == 1) 1 else 2
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -348,32 +367,38 @@ private fun ColumnScope.ForYouTab(
             item {
                 EmptyCard(
                     "No mixes yet",
-                    "Play a few songs or open Statocyst on your phone to build your first mix.",
+                    "Play a few songs to build your first mix.",
                 )
             }
         } else {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    state.mixes.chunked(2).forEachIndexed { rowIndex, rowMixes ->
+                    state.mixes.chunked(columns).forEachIndexed { rowIndex, rowMixes ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(104.dp),
+                            modifier = Modifier.fillMaxWidth().height(104.dp + 48.dp * (scale - 1f).coerceAtLeast(0f)),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             rowMixes.forEachIndexed { index, mix ->
                                 MixCard(
                                     mix = mix,
-                                    paletteIndex = rowIndex * 2 + index,
+                                    paletteIndex = rowIndex * columns + index,
                                     onClick = { onPlayMix(mix) },
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
                                 )
                             }
-                            if (rowMixes.size == 1) Spacer(Modifier.weight(1f))
+                            if (rowMixes.size < columns) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
+        if (!state.historyEnabled) {
+            item {
+                Text("Listening history is off", color = AutomotiveColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            return@LazyColumn
+        }
         val recent = if (state.drivingRestricted) state.recent.take(DRIVING_LIST_LIMIT) else state.recent
         item {
             SectionLabel("Recently played", "${recent.size} tracks")
@@ -428,7 +453,7 @@ private fun ColumnScope.FavoritesTab(state: AutomotiveUiState, onPlay: (Automoti
         },
     )
     if (favorites.isEmpty()) {
-        EmptyCard("No favorites yet", "Star a song on your phone and it will appear here.")
+        EmptyCard("No favorites yet", "Star a song and it will appear here.")
     } else {
         TrackList(favorites, onPlay, modifier = Modifier.weight(1f))
     }
@@ -502,7 +527,7 @@ private fun StatusBanner(icon: ImageVector, title: String, detail: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x1A38E1FF))
+            .background(Color(0x1A4CC3FF))
             .border(1.dp, AutomotiveColors.LineStrong, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +543,7 @@ private fun StatusBanner(icon: ImageVector, title: String, detail: String) {
             "$title · $detail",
             style = MaterialTheme.typography.bodyMedium,
             color = AutomotiveColors.Muted,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -557,18 +582,18 @@ private fun MixCard(
             .clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(colors))
             .border(1.dp, AutomotiveColors.Line, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.24f, size.height * 0.26f)
             drawCircle(
-                color = Color(0x5538E1FF),
+                color = Color(0x554CC3FF),
                 radius = size.minDimension * 0.08f,
                 center = center,
             )
             for (ring in 1..5) {
                 drawCircle(
-                    color = Color(0x3338E1FF),
+                    color = Color(0x334CC3FF),
                     radius = size.minDimension * 0.08f + ring * size.minDimension * 0.10f,
                     center = center,
                     style = Stroke(width = 1.4.dp.toPx()),
@@ -580,7 +605,7 @@ private fun MixCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xB303070F)),
+                        listOf(Color.Transparent, Color(0xB307131D)),
                         startY = 20f,
                     )
                 )
@@ -588,7 +613,7 @@ private fun MixCard(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(14.dp),
+                .padding(start = 14.dp, end = 58.dp, bottom = 14.dp),
         ) {
             Text(
                 mix.title,
@@ -611,7 +636,7 @@ private fun MixCard(
                 .padding(12.dp)
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(Color(0xAA38E1FF)),
+                .background(Color(0xAA4CC3FF)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -626,9 +651,9 @@ private fun MixCard(
 
 private fun mixPalette(index: Int): List<Color> = when (index % 4) {
     0 -> listOf(Color(0xFF0B5A80), Color(0xFF07182F))
-    1 -> listOf(Color(0xFF3A2A78), Color(0xFF081326))
-    2 -> listOf(Color(0xFF041D2B), Color(0xFF050A18))
-    else -> listOf(Color(0xFF293061), Color(0xFF081326))
+    1 -> listOf(Color(0xFF16545F), Color(0xFF0D1E2B))
+    2 -> listOf(Color(0xFF041D2B), Color(0xFF07131D))
+    else -> listOf(Color(0xFF14405A), Color(0xFF0D1E2B))
 }
 
 @Composable
@@ -637,7 +662,7 @@ private fun RecentRow(recent: AutomotiveRecent, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -683,7 +708,7 @@ private fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -820,14 +845,14 @@ private fun CompactNowPlaying(
             }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
                             listOf(AutomotiveColors.Cyan, AutomotiveColors.CyanDeep, AutomotiveColors.VioletDeep)
                         )
                     )
-                    .clickable(onClick = onTogglePlay),
+                    .clickable(role = Role.Button, onClick = onTogglePlay),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -985,7 +1010,7 @@ private fun NowPlayingPanel(
                                 listOf(AutomotiveColors.Cyan, AutomotiveColors.CyanDeep, AutomotiveColors.VioletDeep)
                             )
                         )
-                        .clickable(onClick = onTogglePlay),
+                        .clickable(role = Role.Button, onClick = onTogglePlay),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

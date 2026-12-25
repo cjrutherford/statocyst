@@ -1,3 +1,28 @@
+// Keep navigation available without JavaScript and collapse it on narrow screens.
+(() => {
+  const button = document.querySelector('.menu-toggle');
+  const nav = document.getElementById('primary-nav');
+  if (!button || !nav) return;
+  button.hidden = false;
+  const close = () => button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', () => {
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  });
+  nav.addEventListener('click', close);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && button.getAttribute('aria-expanded') === 'true') {
+      close();
+      button.focus();
+    }
+  });
+  for (const event of ['focusin', 'click']) {
+    document.addEventListener(event, e => {
+      if (!nav.contains(e.target) && !button.contains(e.target)) close();
+    });
+  }
+  matchMedia('(max-width: 70rem)').addEventListener('change', close);
+})();
+
 /* Statocyst landing page: platform-aware download links and lazy clip playback.
    Release URLs are baked into the HTML by tools/build-site.mjs at build time. */
 (() => {

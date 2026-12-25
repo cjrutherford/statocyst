@@ -123,8 +123,8 @@ enum CarPlayArtwork {
                 UIColor(red: 0.02, green: 0.06, blue: 0.14, alpha: 1),
             ],
             [
-                UIColor(red: 0.85, green: 0.79, blue: 1.0, alpha: 1),
-                UIColor(red: 0.23, green: 0.16, blue: 0.47, alpha: 1),
+                UIColor(red: 0.56, green: 0.86, blue: 1.0, alpha: 1),
+                UIColor(red: 0.08, green: 0.31, blue: 0.39, alpha: 1),
                 UIColor(red: 0.02, green: 0.06, blue: 0.14, alpha: 1),
             ],
             [
@@ -133,8 +133,8 @@ enum CarPlayArtwork {
                 UIColor(red: 0.02, green: 0.04, blue: 0.10, alpha: 1),
             ],
             [
-                UIColor(red: 1.0, green: 0.85, blue: 0.94, alpha: 1),
-                UIColor(red: 0.25, green: 0.20, blue: 0.52, alpha: 1),
+                UIColor(red: 0.75, green: 0.96, blue: 0.93, alpha: 1),
+                UIColor(red: 0.07, green: 0.35, blue: 0.34, alpha: 1),
                 UIColor(red: 0.02, green: 0.06, blue: 0.14, alpha: 1),
             ],
         ]

@@ -501,7 +501,7 @@ enum CarPlayRecommender {
 enum CarPlayBrowse {
     // MARK: - Root categories
 
-    static func library(tracks: [CarPlayTrack], isOffline: Bool) -> [CarPlaySection] {
+    static func library(tracks: [CarPlayTrack], isOffline: Bool, needsSignIn: Bool = false) -> [CarPlaySection] {
         guard !tracks.isEmpty else {
             if isOffline {
                 return [emptySection(
@@ -514,7 +514,13 @@ enum CarPlayBrowse {
                 detail: "Import files or sync Jellyfin on your phone."
             )]
         }
-        return [CarPlaySection(header: "Tracks", rows: tracks.prefix(rowCap).map { trackRow($0) })]
+        var rows = tracks.prefix(rowCap).map { trackRow($0) }
+        if needsSignIn {
+            rows.insert(CarPlayRow(id: "sign-in", title: "Jellyfin sign-in needed",
+                                   subtitle: "When parked, sign in on your iPhone. Downloads still work.",
+                                   destination: .empty), at: 0)
+        }
+        return [CarPlaySection(header: "Tracks", rows: rows)]
     }
 
     static func albums(tracks: [CarPlayTrack]) -> [CarPlaySection] {

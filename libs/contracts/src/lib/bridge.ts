@@ -55,6 +55,7 @@ export interface Settings {
 }
 
 export interface AppInfo {
+  carSetup?: boolean;
   name: string;
   version: string;
   electron: string;

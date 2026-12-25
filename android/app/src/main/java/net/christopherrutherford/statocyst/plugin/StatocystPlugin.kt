@@ -1726,6 +1726,7 @@ class StatocystPlugin : Plugin() {
                     .put("version", pkg.versionName ?: "0.1.0")
                     .put("versionCode", if (android.os.Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong())
                     .put("platform", "android")
+                    .put("carSetup", activity is net.christopherrutherford.statocyst.AutomotiveSetupActivity)
                     .put("android", android.os.Build.VERSION.RELEASE)
                     .put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
                     .put("dataPath", context.filesDir.absolutePath),

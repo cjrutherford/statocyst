@@ -128,6 +128,7 @@ struct RadioResult {
     let source: String
 }
 
+#if !CARPLAY_BROWSE_CHECKS
 final class RadioBuilder {
     private let db: StatocystDatabase
 
@@ -195,3 +196,5 @@ final class RadioBuilder {
         }
     }
 }
+
+#endif

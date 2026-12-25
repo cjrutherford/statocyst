@@ -7,7 +7,7 @@ entitlement before they can be called verified.
 
 ## Why a snapshot
 
-Android Auto, CarPlay and Android Automotive OS do not run the Angular WebView. The
+Android Auto, CarPlay and the Android Automotive player use native UI. The parked setup activity hosts the shared Jellyfin panel in Capacitor. The
 recommendation engine stays in the renderer and publishes a small, versioned snapshot;
 native surfaces only resolve catalog ids and draw the host UI.
 
@@ -61,7 +61,9 @@ The first mix is the default “For you” list. Empty mixes are omitted.
 
 ## Android Automotive OS
 
-The embedded OS surface is a real Compose app, not a template. `AutomotiveActivity`
+On a fresh install, park the car and open **Setup**. Add a Jellyfin server, sign in using Quick Connect or credentials, sync the library and choose **Return to player**. The activity uses the same encrypted sessions and Room database as playback. Setup remains unavailable until the platform reports unrestricted use. If restrictions activate while setup is open, it closes.
+
+The embedded OS player uses Compose. `AutomotiveActivity`
 uses the same local Room catalog, `PlaybackService` Media3 session and
 `car_recommendations` snapshot, but draws the phone design system directly.
 
@@ -130,6 +132,18 @@ The emulator ran as the `Driver` user (user 0 for `run-as` fixtures). Install th
 APK, launch `net.christopherrutherford.statocyst.MainActivity`, and confirm it hands off to
 `AutomotiveActivity`. Use `tools/android-seed-fixtures.py --demo` plus the AAOS snapshot
 fixture to populate the car surface.
+
+### Beta vehicle checks
+
+Record the OS, app build, host version and outcome for each route separately. Run driving-state transitions in a simulator.
+
+| Surface | Acceptance check |
+|---|---|
+| Embedded Android Automotive | Start without fixtures. Verify Setup only opens while unrestricted and closes when restrictions engage. Connect and sync, return, play two tracks, skip and restart. Confirm the library persists. |
+| Projected Android Auto | Connect a signed-in phone to the Desktop Head Unit. Select the app in the host, browse an album, play, pause, resume and advance. Reject the Jellyfin session and verify the queue stops with a sign-in message. Sign in again and replay. |
+| CarPlay | Use a signed build with CarPlay audio enabled. In the CarPlay Simulator check Library, For you, downloads, queue order and Now Playing controls. Sign out on the phone, reconnect and verify the sign-in row and downloaded playback. Sign in again and reconnect. |
+
+The macOS CI browse check exercises data and copy only. The debug Compose activity on a phone does not exercise Android Auto projection.
 
 ### Play automotive review path
 

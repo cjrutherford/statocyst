@@ -53,7 +53,7 @@ object JellyfinSessions {
      * the first.
      */
     fun forTrack(context: Context, track: MediaItemEntity): JellyfinSession? =
-        get(context, track.serverId) ?: all(context).firstOrNull()
+        if (track.serverId.isNullOrEmpty()) all(context).firstOrNull() else get(context, track.serverId)
 
     /**
      * The session whose server owns [uri], or null for any other host. Servers on

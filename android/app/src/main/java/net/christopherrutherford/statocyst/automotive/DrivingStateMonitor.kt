@@ -18,7 +18,7 @@ class DrivingStateMonitor(context: Context) {
     private var manager: CarUxRestrictionsManager? = null
     private var listener: CarUxRestrictionsManager.OnUxRestrictionsChangedListener? = null
 
-    var restricted: Boolean = false
+    var restricted: Boolean = true
         private set
 
     fun start(onChanged: (Boolean) -> Unit) {
@@ -57,10 +57,8 @@ class DrivingStateMonitor(context: Context) {
         onChanged: (Boolean) -> Unit,
     ) {
         val next = restrictions.isRequiresDistractionOptimization
-        if (next != restricted) {
-            restricted = next
-            onChanged(next)
-        }
+        restricted = next
+        onChanged(next)
     }
 
     private companion object {

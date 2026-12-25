@@ -42,6 +42,7 @@ import { OfflineViewComponent } from './views/offline-view.component';
 import { PlaylistsViewComponent } from './views/playlists-view.component';
 import { PodcastsViewComponent } from './views/podcasts-view.component';
 import { QueueViewComponent } from './views/queue-view.component';
+import { JellyfinPanelComponent } from './components/jellyfin-panel.component';
 import { SettingsViewComponent } from './views/settings-view.component';
 import { isOnDeviceTrack } from './views/track-source';
 
@@ -77,6 +78,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
     PodcastsViewComponent,
     QueueViewComponent,
     SettingsViewComponent,
+    JellyfinPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -91,6 +93,13 @@ function jumpTo(scroller: HTMLElement, top: number): void {
           <code>pnpm dev</code> from the repository root.
         </p>
       </div>
+    } @else if (info()?.carSetup) {
+      <main id="main-content" class="car-setup">
+        <button type="button" class="btn" (click)="finishCarSetup()">Return to player</button>
+        <h1>Connect Jellyfin</h1>
+        <p>Sign in and sync your library before returning to the player.</p>
+        <sc-jellyfin-panel [carSetup]="true" />
+      </main>
     } @else {
 
       @if (!online() && !isWeb) {
@@ -236,6 +245,13 @@ function jumpTo(scroller: HTMLElement, top: number): void {
       :host {
         display: block;
         height: 100%;
+      }
+      .car-setup {
+        height: 100%;
+        overflow: auto;
+        padding: 1rem clamp(1rem, 8vw, 5rem);
+        overflow-wrap: anywhere;
+        box-sizing: border-box;
       }
       .app {
         position: relative;
@@ -866,6 +882,11 @@ export class AppComponent {
     if (!main) return;
     main.focus();
     main.scrollIntoView({ block: 'start' });
+  }
+
+  protected async finishCarSetup(): Promise<void> {
+    const { App } = await import('@capacitor/app');
+    await App.exitApp();
   }
 
   private setupBackButton(): void {

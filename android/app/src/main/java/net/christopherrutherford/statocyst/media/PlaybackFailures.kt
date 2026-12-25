@@ -8,6 +8,9 @@ data class PlaybackFailure(val sessionCode: Int, val message: String)
 
 /** Maps a player error to a short, actionable message. Pure so it can be unit-tested. */
 object PlaybackFailures {
+    fun requiresSignIn(httpStatus: Int?, jellyfin: Boolean, missingSession: Boolean = false): Boolean =
+        jellyfin && (httpStatus == 401 || httpStatus == 403 || (httpStatus == 404 && missingSession))
+
     fun describe(errorCode: Int, httpStatus: Int? = null): PlaybackFailure = when {
         httpStatus == 401 || httpStatus == 403 -> PlaybackFailure(
             SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,

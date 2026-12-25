@@ -107,7 +107,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             ),
             BrowseCategory(
                 title: "Library",
-                sections: CarPlayBrowse.library(tracks: snapshot.library, isOffline: isOffline),
+                sections: CarPlayBrowse.library(tracks: snapshot.library, isOffline: isOffline, needsSignIn: snapshot.needsSignIn),
                 queue: snapshot.library.map { $0.id },
                 imageName: "music.note.list"
             ),
@@ -364,6 +364,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // MARK: - Browse snapshot
 
     private struct BrowseSnapshot {
+        let needsSignIn: Bool
         let library: [CarPlayTrack]
         let downloaded: [CarPlayTrack]
         let playlists: [CarPlayPlaylist]
@@ -483,7 +484,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         }
 
+        let signedIn = Set(JellyfinSessions.all().map { $0.serverId })
+        let needsSignIn = visible.contains { track in
+            track.sourceKind.hasPrefix("jellyfin") && !downloadedIds.contains(track.id)
+                && (track.serverId.isEmpty ? signedIn.isEmpty : !signedIn.contains(track.serverId))
+        }
         return BrowseSnapshot(
+            needsSignIn: needsSignIn,
             library: library,
             downloaded: downloaded,
             playlists: playlists,
