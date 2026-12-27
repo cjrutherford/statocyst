@@ -61,6 +61,7 @@
         },
         "web": {
           "outputPath": "dist/apps/web-player",
+          "serviceWorker": "apps/desktop/ngsw-config.json",
           "baseHref": "/",
           "fileReplacements": [
             {

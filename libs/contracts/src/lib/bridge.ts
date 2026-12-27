@@ -571,6 +571,8 @@ export interface StatocystBridge {
   jellyfin: JellyfinBridge;
   /** Statocyst Relay pairing. Absent on hosts without relay support. */
   relay?: RelayBridge;
+  /** Direct Jellyfin sharing without device pairing, when supported by the server. */
+  directShares?: Pick<RelayBridge, 'createShare' | 'listShares' | 'deleteShare' | 'directShareInfo'>;
   /** Secure storage for the Statocyst account refresh token. Absent on web, where it stays in sessionStorage. */
   auth?: AuthBridge;
   /** Podcast library and discovery. Absent on hosts without podcast support. */

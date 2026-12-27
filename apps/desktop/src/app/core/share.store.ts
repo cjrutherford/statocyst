@@ -14,6 +14,10 @@ export const SHARE_EXPIRIES = [
 ];
 export const DEFAULT_SHARE_HOURS = '168';
 
+function sharingApi() {
+  return bridge().directShares ?? bridge().relay;
+}
+
 function isNativeApp(): boolean {
   return typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.();
 }
@@ -113,8 +117,8 @@ export class ShareStore {
   ensureLoaded(): Promise<void> {
     this.ensured ??= (async () => {
       // Sharing depends only on the bridge. A relay status failure means "no relay", never "no sharing".
-      this.hasShares.set(typeof bridge().relay?.createShare === 'function');
-      this.hasDirect.set(typeof bridge().relay?.directShareInfo === 'function');
+      this.hasShares.set(typeof sharingApi()?.createShare === 'function');
+      this.hasDirect.set(typeof sharingApi()?.directShareInfo === 'function');
       await Promise.all([Promise.resolve().then(() => this.relay.init()).catch(() => undefined), this.jellyfin.loaded() ? Promise.resolve() : this.jellyfin.init()]);
       await this.probeDirect();
     })().catch(() => undefined);
@@ -133,7 +137,7 @@ export class ShareStore {
    * next call. [force] re-asks answers older than a few seconds, for when the settings panel opens.
    */
   async probeDirect(force = false): Promise<void> {
-    const info = bridge().relay?.directShareInfo;
+    const info = sharingApi()?.directShareInfo;
     if (typeof info !== 'function') return;
     const now = Date.now();
     const known = this.directInfo();
@@ -190,13 +194,13 @@ export class ShareStore {
 
   /** The id the host knows a server by: Capacitor's native storage uses the Jellyfin id, the desktop the entry id. */
   private hostServerId(server: JellyfinServerView): string {
-    return isNativeApp() ? server.jellyfinId || server.id : server.id;
+    return isNativeApp() || bridge().directShares ? server.jellyfinId || server.id : server.id;
   }
 
   /** Asks for an expiry, creates the link and hands it to the user. Resolves true when a link was made. */
   async share(track: Track): Promise<boolean> {
     const target = this.targetFor(track);
-    const api = bridge().relay;
+    const api = sharingApi();
     if (!target || !api?.createShare || this.busy()) return false;
     const hours = await this.dialogs.choose({
       title: 'Share link',
@@ -264,7 +268,7 @@ export class ShareStore {
   }
 
   async refresh(): Promise<void> {
-    const api = bridge().relay;
+    const api = sharingApi();
     if (!api?.listShares) {
       this.shares.set([]);
       return;
@@ -302,7 +306,7 @@ export class ShareStore {
   }
 
   async revoke(id: string, mode: ShareMode = 'relay', serverId?: string): Promise<void> {
-    const api = bridge().relay;
+    const api = sharingApi();
     const target = serverId ?? this.shares().find((r) => r.id === id && r.mode === mode)?.serverId ?? this.serversFor(mode).map((s) => this.hostServerId(s))[0];
     if (!target || !api?.deleteShare) return;
     const result = mode === 'relay' ? await api.deleteShare(target, id) : await api.deleteShare(target, id, 'direct');

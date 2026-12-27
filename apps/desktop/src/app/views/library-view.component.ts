@@ -61,7 +61,6 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
         </div>
         @if (!library.isEmpty()) {
           <div class="actions">
-            @if (!isWeb) {
               <button title="Import files" aria-label="Import files"
                 type="button"
                 class="btn"
@@ -80,7 +79,6 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
                 <sc-icon name="folder" />
                 <span>Import folder</span>
               </button>
-            }
             @if (!isNative() && !isWeb) {
               <button title="Load demo" aria-label="Load demo"
                 type="button"
@@ -185,14 +183,13 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
           <div class="empty__intro">
             <p class="eyebrow">Get started</p>
             <h2>Your library is silent</h2>
-            <p>{{ isWeb ? 'Connect your Jellyfin server to stream music in this browser.' : 'Stream from Jellyfin or add music from this device. Your files stay on this device.' }}</p>
+            <p>{{ isWeb ? 'Connect Jellyfin or import files into this browser. Clearing site data removes browser copies.' : 'Stream from Jellyfin or add music from this device. Your files stay on this device.' }}</p>
           </div>
           <div class="empty__setup">
             <button type="button" class="btn btn--primary" (click)="showJellyfinSetup.set(true)">
               <sc-icon name="external" /> Connect to Jellyfin
             </button>
           </div>
-          @if (!isWeb) {
             <div class="empty__actions">
               <button type="button" class="btn" (click)="library.pickFiles()">
                 <sc-icon name="file-plus" /> Choose files
@@ -200,13 +197,12 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
               <button type="button" class="btn" (click)="library.pickFolder()">
                 <sc-icon name="folder" /> Choose a folder
               </button>
-              @if (!isNative()) {
+              @if (!isNative() && !isWeb) {
                 <button type="button" class="btn" (click)="library.importDemo()">
                   <sc-icon name="sparkles" /> Load demo library
                 </button>
               }
             </div>
-          }
           @if (showJellyfinSetup()) {
             <div class="empty__jellyfin">
               <sc-jellyfin-panel />
@@ -243,6 +239,10 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
                   <option value="duration">Duration</option>
                 </select>
               </label>
+            }
+            @if (mode() === 'albums' && !detail()) {
+              <button type="button" class="chip-toggle" [class.is-active]="manageArtwork()" [attr.aria-pressed]="manageArtwork()"
+                (click)="toggleArtworkManager()">{{ phone() ? 'Artwork' : 'Manage artwork' }}</button>
             }
             @if (search().trim()) {
               <span class="result-count">{{ searchArtists().length }} artists · {{ searchAlbums().length }} albums · {{ filtered().length }} tracks</span>
@@ -286,6 +286,12 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
               <span>{{ search().trim() ? searchArtists().length : artists().length }}</span>
             </button>
           </div>
+          @if (manageArtwork() && mode() === 'albums' && !detail()) {
+            <div class="artwork-tools">
+              <span>Choose an album to edit its cover.</span>
+              <label><input type="checkbox" [checked]="missingOnly()" (change)="toggleMissing()" /> Missing covers only</label>
+            </div>
+          }
           </div>
 
           @if (mode() === 'tracks' && !detail()) {
@@ -600,7 +606,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
               (focusout)="onGridFocusOut()"
             >
               @for (album of aw.items; track album.identity; let index = $index) {
-                  <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist, album.identity)" (contextmenu)="editAlbum($event, album.identity)">
+                  <button type="button" class="album-card" [style.--i]="index" (click)="manageArtwork() ? editing.set(album.identity) : openAlbum(album.album, album.artist, album.identity)" (contextmenu)="editAlbum($event, album.identity)">
                   <span class="album-card__art">
                     <sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" />
                   </span>
@@ -609,7 +615,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
                   <span class="album-card__count">{{ album.sourceLabel }} · {{ album.year ? album.year + ' · ' : '' }}{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
                 </button>
               } @empty {
-                <p class="empty__text">No albums match. Try another search.</p>
+                <p class="empty__text">{{ missingOnly() ? 'No missing covers in these results.' : 'No albums match. Try another search.' }}</p>
               }
             </div>
           } @else {
@@ -1268,6 +1274,14 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; ident
         font-size: 0.68rem;
         letter-spacing: 0.06em;
         text-transform: uppercase;
+      }
+      .artwork-tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 14px;
       }
       .toolbar {
         display: flex;
@@ -2100,7 +2114,21 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     };
   }
 
-  protected readonly albumWindow = computed(() => this.windowGrid(this.search().trim() ? this.searchAlbums() : this.library.albums()));
+  protected readonly manageArtwork = signal(false);
+  protected readonly missingOnly = signal(false);
+  protected toggleArtworkManager(): void {
+    this.manageArtwork.update(active => !active);
+    this.missingOnly.set(false);
+    this.resetScroll();
+  }
+  protected toggleMissing(): void {
+    this.missingOnly.update(active => !active);
+    this.resetScroll();
+  }
+  protected readonly albumWindow = computed(() => {
+    const albums = this.search().trim() ? this.searchAlbums() : this.library.albums();
+    return this.windowGrid(this.missingOnly() ? albums.filter(album => !album.artwork) : albums);
+  });
   protected readonly artistWindow = computed(() => this.windowGrid(this.search().trim() ? this.searchArtists() : this.artists()));
 
   protected onGridFocusIn(event: FocusEvent): void {
@@ -2411,6 +2439,8 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
 
   protected setMode(mode: 'tracks' | 'albums' | 'artists'): void {
     this.detailHistory.set([]);
+    this.manageArtwork.set(false);
+    this.missingOnly.set(false);
     this.mode.set(mode);
     this.detail.set(null);
     this.resetScroll();

@@ -23,7 +23,7 @@ import { PlaybackStore } from '../core/playback.store';
 import { PodcastPlaybackStore } from '../core/podcast-playback.store';
 import { PodcastsStore } from '../core/podcasts.store';
 import { NavigationStore } from '../core/navigation.store';
-import { bridge, isNativePlatform } from '../core/bridge';
+import { bridge } from '../core/bridge';
 import { formatDuration, formatBytes } from '../core/format';
 import { isOnDeviceTrack } from './track-source';
 
@@ -354,7 +354,11 @@ export class OfflineViewComponent implements AfterViewInit, OnDestroy {
   }
 
   constructor() {
-    void this.loadPodcastDownloads();
+    effect(() => {
+      if (this.active() && this.podcasts.ready() && this.downloads.loaded()) {
+        void this.loadPodcastDownloads();
+      }
+    });
     effect(() => {
       if (!this.active()) this.metrics.set(null);
     });
@@ -440,20 +444,22 @@ export class OfflineViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected removePodcastDownload(episode: PodcastEpisode): void {
-    void this.downloads.remove(episode.id, episode.title).then(() => this.loadPodcastDownloads());
+    void this.downloads.remove(episode.id, episode.title);
   }
+
+  private loadGeneration = 0;
 
   private async loadPodcastDownloads(): Promise<void> {
     const api = bridge().podcast;
     if (!api) return;
-    await this.podcasts.init();
-    await this.downloads.init();
+    const generation = ++this.loadGeneration;
     const isDownloaded = this.downloads.isDownloaded();
     const lists = await Promise.all(
       this.podcasts
         .feeds()
         .map((feed) => api.listEpisodes(feed.id, { limit: 200 }).catch(() => [])),
     );
+    if (generation !== this.loadGeneration) return;
     this.podcastDownloads.set(lists.flat().filter((episode) => isDownloaded(episode.id)));
   }
 

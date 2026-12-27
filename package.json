@@ -36,6 +36,7 @@
     "android:sync": "nx build desktop && cap sync android"
   },
   "dependencies": {
+    "@angular/service-worker": "22.2.3",
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/browser": "^8.0.5",

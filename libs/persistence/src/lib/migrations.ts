@@ -291,6 +291,14 @@ export const MIGRATIONS: readonly Migration[] = [
     name: 'source_album_identity',
     statements: [`ALTER TABLE media_item ADD COLUMN album_id TEXT`],
   },
+  {
+    version: 10,
+    name: 'download_formats',
+    statements: [
+      "ALTER TABLE download ADD COLUMN profile TEXT NOT NULL DEFAULT 'original'",
+      "ALTER TABLE download ADD COLUMN variant TEXT NOT NULL DEFAULT 'original'",
+    ],
+  },
 ];
 
 /** Fields that must never be persisted in the catalog. Used by the security test. */

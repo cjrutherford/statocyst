@@ -263,8 +263,8 @@ const bridge: StatocystBridge = {
       subscribe<PodcastChangeEvent>(CHANNELS.podcastChanged, listener),
   },
   downloads: {
-    download: (trackId: string, _profile?: DownloadProfile, variant?: PodcastDownloadVariant) =>
-      ipcRenderer.invoke(CHANNELS.downloadAdd, trackId, variant) as Promise<
+    download: (trackId: string, profile?: DownloadProfile, variant?: PodcastDownloadVariant) =>
+      ipcRenderer.invoke(CHANNELS.downloadAdd, trackId, variant, profile) as Promise<
         Result<DownloadSummary>
       >,
     remove: (trackId: string) =>

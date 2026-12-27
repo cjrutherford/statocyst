@@ -1,0 +1,12 @@
+{
+  "index": "/index.html",
+  "navigationUrls": ["/", "/index.html"],
+  "navigationRequestStrategy": "freshness",
+  "assetGroups": [
+    {
+      "name": "player",
+      "installMode": "prefetch",
+      "resources": { "files": ["/index.html", "/*.js", "/*.css", "/branding/**", "/media/**"] }
+    }
+  ]
+}

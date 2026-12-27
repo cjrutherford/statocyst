@@ -314,11 +314,9 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 <sc-icon name="folder" /> Open data folder
               </button>
             }
-            @if (!isWeb) {
-              <button type="button" class="btn" (click)="exportBundle()">
-                <sc-icon name="download" /> Export support bundle
-              </button>
-            }
+            <button type="button" class="btn" (click)="exportBundle()">
+              <sc-icon name="download" /> Export support bundle
+            </button>
             @if (!isNative() && !isWeb) {
               <button type="button" class="btn btn--danger" (click)="quit()">
                 <sc-icon name="close" /> Quit Statocyst
@@ -592,7 +590,8 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 Auto keeps pinned audio under 10 GB and never uses more than a quarter of free space.
               </p>
             </div>
-            @if (isNative() && !isIos()) {
+          }
+          @if (downloads.supported && !isIos()) {
               <div class="field">
                 <span class="field__label" id="dl-quality-label">Offline quality</span>
                 <div class="segmented" role="radiogroup" aria-labelledby="dl-quality-label">
@@ -613,7 +612,6 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                   store a smaller MP3 copy and can take longer because the server transcodes.
                 </p>
               </div>
-            }
           }
 
           @if (activeDownload(); as active) {

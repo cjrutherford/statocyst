@@ -63,7 +63,7 @@ describe('bridge selection', () => {
     expect(() => mod.bridge()).toThrow(/unavailable/);
   });
 
-  it('creates the web bridge in the web build with no relay, no downloads and no native player', async () => {
+  it('creates the web bridge in the web build with podcasts, direct shares and downloads', async () => {
     const win = stubWindow();
     const mod = await load(true);
     expect(mod.bridgeAvailable()).toBe(true);
@@ -72,9 +72,11 @@ describe('bridge selection', () => {
     const b = mod.bridge();
     expect(win['statocyst']).toBe(b);
     expect(b.relay).toBeUndefined();
-    expect(b.podcast).toBeUndefined();
+    expect(b.podcast).toBeDefined();
+    expect(b.directShares?.createShare).toBeTypeOf('function');
     expect(b.radio).toBeUndefined();
-    expect(b.downloads.supported).toBe(false);
+    expect(b.downloads.supported).toBe(true);
+    expect(b.downloads.enqueue).toBeUndefined();
     expect(await b.downloads.list()).toEqual([]);
     const plugins = (win['Capacitor'] as { Plugins: Record<string, Record<string, unknown>> }).Plugins;
     expect(typeof plugins['Statocyst']['playbackUrl']).toBe('function');

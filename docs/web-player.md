@@ -18,8 +18,23 @@ browser implementation of the native `Statocyst` and `Preferences` plugins (`cor
 
 - Sign-in, Quick Connect, catalog sync and `playbackUrl` use `fetch` against the Jellyfin server.
 - The synced catalog is stored in IndexedDB (memory fallback); settings and queue in `localStorage`.
-- Streams are direct (`/Audio/<id>/stream?static=true`). The token is appended as `api_key` because an
-  `<audio>` element cannot send headers.
+- Jellyfin streams use direct playback or automatic bitrate selection. The audio URL carries the
+  session token because media elements cannot send authorization headers.
+
+## Finding player features
+
+- Open **Podcasts → Discover** to search or paste an HTTPS feed URL. Subscriptions, episode progress,
+  chapters, transcripts and saved episodes use the shared podcast player. If a feed blocks browser
+  requests, shows selected from Apple Podcasts can fall back to Apple's episode listing after the
+  show ID and feed URL are checked. Pasted URLs never use that fallback.
+- Open **Library → Albums → Manage artwork** to review covers, filter missing covers and select an
+  album to correct. **Edit artwork** is also available on each album. Changes stay in this browser.
+- Import music from a file or folder picker. Open **Offline** for downloads. Keep the tab open while
+  saving media. After the first online load the service worker stores the app shell for offline startup.
+  Complete original music streams can also enter a separate rolling cache when the server exposes
+  the response size and, for partial responses, the full byte range. Clearing it keeps pinned media.
+- **Settings** includes download quality, storage controls and a diagnostic report. Direct shares use
+  HTTPS Jellyfin servers with the sharing plugin.
 
 ## Limits
 
@@ -31,20 +46,21 @@ browser implementation of the native `Statocyst` and `Preferences` plugins (`cor
   network settings (`CorsHosts`, default `*`, i.e. any origin); I could not verify the exact dashboard
   wording offline. A restrictive reverse proxy is the usual cause: a sign-in that fails with "Could not reach
   that server" is almost always CORS.
-- **No relay, no mTLS.** Browsers cannot present the relay client certificate, so pairing and direct share
-  links are not offered (`bridge().relay` is undefined).
-- **No downloads or local files.** Downloads/offline, file and folder import, demo import, support bundle,
-  open data folder, quit, Android Auto, song radio and external artwork are hidden or return "not available
-  in the web player". Podcasts are hidden (no podcast host in the browser).
+- **Publisher access.** Browser subscriptions and downloads depend on publisher CORS support.
+  A playable stream may still block downloads. Video downloads use publisher-provided formats.
+- **Local storage.** Browser quotas and eviction apply. Clearing site data removes imported copies,
+  artwork, subscriptions and pins. The browser cannot run native background jobs, pair a relay client
+  certificate, open a data folder or provide Android Auto.
 - **Tokens live in browser storage.** The Jellyfin token is kept in `localStorage`
   (`statocyst.web.sessions`) because browsers have no secure keystore; anything running on the origin can
   read it. Tokens are never logged. Serve the player on its own origin with a strict CSP.
-- Streaming quality is always "original" (no transcode selection yet).
 
 ## Build
 
 ```
-npm run build:web          # nx build desktop --configuration=web
+pnpm run fixtures
+pnpm run build:web          # nx build desktop --configuration=web
+pnpm exec playwright test --config web-e2e/playwright.config.ts
 ```
 
 Output: `dist/apps/web-player/browser` (base href `/`, hashed assets). The app needs no inline scripts: the

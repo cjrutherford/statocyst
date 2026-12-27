@@ -7,6 +7,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { buildAudioStreamUrl, type ClientIdentity } from '@statocyst/jellyfin-client';
 import type {
+  DownloadProfile,
   DownloadProgress,
   DownloadStats,
   DownloadSummary,
@@ -111,6 +112,7 @@ export class DownloadService {
     trackId: string,
     onProgress?: (progress: DownloadProgress) => void,
     variant: PodcastDownloadVariant = 'original',
+    requestedProfile: DownloadProfile = 'original',
   ): Promise<Result<DownloadSummary>> {
     const track = await this.database.getTrack(trackId).catch(() => null);
     if (!track) return fail('TRACK_NOT_FOUND', 'The track does not exist');
@@ -124,8 +126,9 @@ export class DownloadService {
       return fail('UNSUPPORTED_MEDIA', 'This compression preset is not available for the episode');
     }
 
-    const container = selection.container ?? track.format ?? track.ext ?? null;
-    const ext = selection.extension ?? (track.ext || container || 'bin').toLowerCase();
+    const profile = track.sourceKind === 'jellyfin' ? requestedProfile : 'original';
+    const container = profile !== 'original' ? 'mp3' : selection.container ?? track.format ?? track.ext ?? null;
+    const ext = profile !== 'original' ? 'mp3' : selection.extension ?? (track.ext || container || 'bin').toLowerCase();
     await mkdir(this.options.downloadsDirectory, { recursive: true });
     const finalPath = join(this.options.downloadsDirectory, `${trackId}.${ext}`);
     const tmpPath = `${finalPath}.part.${ext}`;
@@ -134,7 +137,7 @@ export class DownloadService {
     }`;
 
     try {
-      const remote = selection.transcode ? null : await this.resolveRemote(track, selection.url);
+      const remote = selection.transcode ? null : await this.resolveRemote(track, selection.url, profile);
       if (selection.transcode) {
         const source = await this.resolveRemote(
           { path: selection.url, sourceKind: 'podcast' } as StoredTrack,
@@ -146,7 +149,7 @@ export class DownloadService {
         await this.transcode(sourcePath, tmpPath, variant);
         await rm(sourcePath, { force: true }).catch(() => undefined);
         const digest = await this.hashFile(tmpPath);
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, selection.container);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, selection.container, profile, variant);
       } else if (remote) {
         const digest = await this.fetchToFile(
           trackId,
@@ -155,12 +158,12 @@ export class DownloadService {
           tmpPath,
           onProgress,
         );
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, container);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant);
       } else {
         // Local/demo tracks are copied verbatim.
         await copyFile(track.path, tmpPath);
         const digest = await this.hashFile(tmpPath);
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, container);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant);
       }
 
       const summary = await this.summary(trackId, finalPath, container);
@@ -368,6 +371,7 @@ export class DownloadService {
   private async resolveRemote(
     track: StoredTrack,
     url: string,
+    profile: DownloadProfile = 'original',
   ): Promise<RemoteDownloadSource | null> {
     const direct = this.options.resolveDirectMedia
       ? await this.options.resolveDirectMedia(track).catch(() => null)
@@ -381,7 +385,8 @@ export class DownloadService {
       url: buildAudioStreamUrl({
         baseUrl: remote.serverUrl,
         itemId: track.path,
-        mode: 'direct',
+        mode: profile === 'original' ? 'direct' : 'transcode',
+        maxBitrateKbps: profile === 'saver' ? 96 : 128,
       }),
       headers: { Authorization: remoteAuthorization(this.options.identity, remote.token) },
     };
@@ -434,6 +439,8 @@ export class DownloadService {
     tmpPath: string,
     digest: string,
     container: string | null,
+    profile: DownloadProfile,
+    variant: PodcastDownloadVariant,
   ): Promise<void> {
     const info = await stat(tmpPath);
     await rename(tmpPath, finalPath);
@@ -443,6 +450,8 @@ export class DownloadService {
       sizeBytes: info.size,
       sha256: digest,
       container,
+      profile,
+      variant,
       verified: true,
     });
   }
@@ -489,7 +498,8 @@ export class DownloadService {
       verified,
       createdAt: record.createdAt,
       mediaForm: track?.mediaForm,
-      variant: 'original',
+      profile: record.profile,
+      variant: record.variant,
     };
   }
 }

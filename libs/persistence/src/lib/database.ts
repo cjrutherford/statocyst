@@ -3,6 +3,8 @@ import { copyFile, mkdir, rename, rm, stat as fileStat } from 'node:fs/promises'
 import { dirname } from 'node:path';
 import { createClient, type Client, type InStatement, type Row } from '@libsql/client';
 import type {
+  DownloadProfile,
+  PodcastDownloadVariant,
   MediaForm,
   MediaKind,
   PlaybackContext,
@@ -94,6 +96,8 @@ export interface StoredQueueEntry {
 }
 
 export interface StoredDownload {
+  profile?: DownloadProfile;
+  variant?: PodcastDownloadVariant;
   trackId: string;
   localPath: string;
   sizeBytes: number;
@@ -1289,6 +1293,8 @@ export class StatocystDatabase {
   }
 
   async saveDownload(input: {
+    profile?: DownloadProfile;
+    variant?: PodcastDownloadVariant;
     trackId: string;
     localPath: string;
     sizeBytes: number;
@@ -1297,13 +1303,14 @@ export class StatocystDatabase {
     verified: boolean;
   }): Promise<void> {
     await this.client.execute({
-      sql: `INSERT INTO download (track_id, local_path, size_bytes, sha256, container, verified, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO download (track_id, local_path, size_bytes, sha256, container, verified, created_at, profile, variant)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(track_id) DO UPDATE SET
               local_path = excluded.local_path,
               size_bytes = excluded.size_bytes,
               sha256 = excluded.sha256,
               container = excluded.container,
+              profile = excluded.profile, variant = excluded.variant,
               verified = excluded.verified`,
       args: [
         input.trackId,
@@ -1313,6 +1320,8 @@ export class StatocystDatabase {
         input.container,
         input.verified ? 1 : 0,
         new Date().toISOString(),
+        input.profile ?? 'original',
+        input.variant ?? 'original',
       ],
     });
   }
@@ -1339,6 +1348,8 @@ export class StatocystDatabase {
 
   private toDownload(row: Row): StoredDownload {
     return {
+      profile: text(row, 'profile') as DownloadProfile,
+      variant: text(row, 'variant') as PodcastDownloadVariant,
       trackId: text(row, 'track_id'),
       localPath: text(row, 'local_path'),
       sizeBytes: integer(row, 'size_bytes'),
