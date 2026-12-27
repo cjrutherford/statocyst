@@ -3,7 +3,7 @@ import {
   albumKey, matchRelease, retryDelay, searchable,
   type AlbumQuery, type LookupFailure, type Track,
 } from '@statocyst/contracts';
-import { deferLookups, downloadCover, LookupError, prepareCover, searchReleases } from './album-search';
+import { downloadCover, LookupError, prepareCover, searchReleases } from './album-search';
 import { bridge } from './bridge';
 
 interface Entry {
@@ -55,7 +55,6 @@ export class AutomaticArtwork {
       this.cache.set(row.key, row);
       if (row.state === 'limited') this.pausedUntil = Math.max(this.pausedUntil, row.retryAt);
     }
-    deferLookups(this.pausedUntil);
     const api = bridge();
     this.enabled.set(api.getExternalArtwork ? (await api.getExternalArtwork()).enabled : localStorage.getItem(preference) === 'true');
     this.rebuild();
@@ -202,7 +201,6 @@ export class AutomaticArtwork {
     if (controller !== this.controller) return;
     if (entry.state === 'limited') {
       this.pausedUntil = entry.retryAt;
-      deferLookups(entry.retryAt);
     }
     if (entry.state === 'network') this.pausedUntil = Math.min(entry.retryAt, Date.now() + 60_000);
     try {

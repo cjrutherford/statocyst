@@ -52,7 +52,7 @@ test('album choices persist, retry failed release downloads and restore the sour
       return route.fulfill({ path: image, headers, contentType: 'image/png' });
     });
     await dialog.getByLabel('Album', { exact: true }).fill('Corrected title');
-    await dialog.getByRole('button', { name: 'Search' }).click();
+    await dialog.getByRole('button', { name: 'Search', exact: true }).click();
     await dialog.getByText('Alternate edition').click();
     await expect(dialog.getByRole('alert')).toContainText('Cover unavailable');
     await dialog.getByText('Alternate edition').click();

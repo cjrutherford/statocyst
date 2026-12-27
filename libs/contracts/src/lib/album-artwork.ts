@@ -9,7 +9,7 @@ export function albumKey(track: Track): string {
 
 export interface AlbumCover {
   key: string;
-  provider: 'local' | 'cover-art-archive';
+  provider: 'local' | 'cover-art-archive' | 'apple';
   releaseId?: string;
   width: number;
   height: number;

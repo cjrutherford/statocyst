@@ -306,7 +306,8 @@ export interface DownloadsBridge {
    * Native background queue (Android): downloads keep running with the screen off,
    * retry and resume after network drops. Absent where downloads run one by one.
    */
-  enqueue?(trackIds: string[], profile?: DownloadProfile): Promise<DownloadQueueSnapshot>;
+  enqueue?(trackIds: string[], profile?: DownloadProfile, variant?: PodcastDownloadVariant): Promise<DownloadQueueSnapshot>;
+  cancelDownload?(trackId: string): Promise<void>;
   cancelQueue?(): Promise<DownloadQueueSnapshot>;
   retryFailed?(): Promise<DownloadQueueSnapshot>;
   dismissQueue?(): Promise<DownloadQueueSnapshot>;
@@ -390,6 +391,7 @@ export interface JellyfinQuickConnectInit {
 }
 
 export interface JellyfinBridge {
+  instantMix?(serverId: string, itemId: string): Promise<string[]>;
   listServers(): Promise<JellyfinServerView[]>;
   addServer(url: string): Promise<JellyfinResult<JellyfinServerView>>;
   login(url: string, username: string, password: string): Promise<JellyfinResult<JellyfinServerView>>;

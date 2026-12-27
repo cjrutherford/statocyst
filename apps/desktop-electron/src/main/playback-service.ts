@@ -30,6 +30,7 @@ import type { SettingsService } from './settings-service';
 import type { Logger } from './logger';
 
 export interface PlaybackServiceOptions {
+  savedForm?: (track: StoredTrack) => Promise<'audio' | 'video' | null>;
   database: StatocystDatabase;
   settings: SettingsService;
   logger: Logger;
@@ -98,6 +99,7 @@ export class PlaybackService {
   private presentation: Presentation = 'audio-only';
   private effectiveForm: 'audio' | 'video' = 'audio';
   private videoAvailable = false;
+  private localMedia = false;
   private tracks = new Map<string, StoredTrack>();
   private bufferSeconds = 0;
   private volume = 0.85;
@@ -331,6 +333,7 @@ export class PlaybackService {
         (track?.mediaForm === 'video' || this.effectiveForm === 'video')
           ? this.presentation
           : 'audio-only',
+      localMedia: context === this.activeContext && this.localMedia,
       videoAvailable: context === this.activeContext ? this.videoAvailable : false,
       track: track ? toTrack(track) : null,
     };
@@ -726,16 +729,18 @@ export class PlaybackService {
     const hasVideo =
       track.mediaForm === 'video' ||
       (episode?.alternates.some((alternate) => alternate.form === 'video') ?? false);
-    this.videoAvailable = hasVideo;
+    const saved = episode ? await this.options.savedForm?.(track) : null;
+    this.videoAvailable = hasVideo || saved === 'video';
     if (!keepPresentation) {
-      this.presentation = track.mediaForm === 'video' ? 'video' : 'audio-only';
+      this.presentation = (saved ?? track.mediaForm) === 'video' ? 'video' : 'audio-only';
     }
-    if (!hasVideo) this.presentation = 'audio-only';
+    if (!this.videoAvailable) this.presentation = 'audio-only';
     const requestedForm = this.presentation === 'video' ? 'video' : 'audio';
     const alternate = episode?.alternates.find(
       (candidate) => candidate.form === requestedForm,
     );
-    this.effectiveForm = alternate?.form ?? track.mediaForm;
+    this.effectiveForm = saved === requestedForm ? saved : alternate?.form ?? track.mediaForm;
+    this.localMedia = saved === this.effectiveForm;
     const request: EngineLoadRequest = {
       token: this.token,
       entryId,

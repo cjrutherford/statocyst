@@ -19,7 +19,7 @@ import { RelayStore } from './relay/store';
 import { AuthStore } from './auth-store';
 import { strictCodec } from './relay/strict-codec';
 import { LibraryService } from './library-service';
-import { DownloadService } from './download-service';
+import { DownloadService, savedForm } from './download-service';
 import { CacheManager } from './cache-manager';
 import { Logger } from './logger';
 import { PlaybackService } from './playback-service';
@@ -248,6 +248,10 @@ async function startServices(): Promise<IpcContext> {
   });
 
   playback = new PlaybackService({
+    savedForm: async track => {
+      const pin = await downloads?.getVerifiedDownload(track.id);
+      return pin ? savedForm(pin.variant, track.mediaForm) : null;
+    },
     database: db,
     settings,
     logger,
@@ -347,11 +351,11 @@ async function startServices(): Promise<IpcContext> {
       // Prefer a verified local download for any source kind, so offline and
       // pinned content play without touching the network.
       const verified = await downloads!.getVerifiedDownload(trackId);
-      if (verified) {
+      if (verified && (!form || !episode || savedForm(verified.variant, track.mediaForm) === form)) {
         return { id: track.id, path: verified.localPath, artworkPath: track.artworkPath };
       }
       // Then a cache hit (evictable, still local) before hitting the network.
-      const cached = await cache!.getCached(trackId);
+      const cached = episode && form && form !== track.mediaForm ? null : await cache!.getCached(trackId);
       if (cached) {
         return { id: track.id, path: cached, artworkPath: track.artworkPath };
       }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { Readable, Transform } from 'node:stream';
@@ -101,7 +101,14 @@ class HashTransform extends Transform {
   }
 }
 
+export function savedForm(variant: PodcastDownloadVariant | undefined, original: 'audio' | 'video') {
+  return variant === 'audio-only' ? 'audio' : variant?.startsWith('video-') ? 'video' : original;
+}
+
 export class DownloadService {
+  private readonly active = new Map<string, AbortController>();
+  cancel(trackId: string) { this.active.get(trackId)?.abort(); }
+
   constructor(private readonly options: DownloadServiceOptions) {}
 
   private get database(): StatocystDatabase {
@@ -113,6 +120,7 @@ export class DownloadService {
     onProgress?: (progress: DownloadProgress) => void,
     variant: PodcastDownloadVariant = 'original',
     requestedProfile: DownloadProfile = 'original',
+    quotaBytes = 0,
   ): Promise<Result<DownloadSummary>> {
     const track = await this.database.getTrack(trackId).catch(() => null);
     if (!track) return fail('TRACK_NOT_FOUND', 'The track does not exist');
@@ -136,6 +144,9 @@ export class DownloadService {
       variant === 'video-480p' || variant === 'video-720p' ? 'mp4' : (track.ext || 'bin').toLowerCase()
     }`;
 
+    if (this.active.has(trackId)) return fail('INVALID_ARGUMENT', 'Download already in progress.');
+    const controller = new AbortController();
+    this.active.set(trackId, controller);
     try {
       const remote = selection.transcode ? null : await this.resolveRemote(track, selection.url, profile);
       if (selection.transcode) {
@@ -146,10 +157,10 @@ export class DownloadService {
         if (!source) throw new Error('The source URL is not allowed');
         await this.fetchToFile(trackId, source, true, sourcePath, onProgress);
         onProgress?.({ trackId, receivedBytes: 0, totalBytes: null, done: false, error: null });
-        await this.transcode(sourcePath, tmpPath, variant);
+        await this.transcode(sourcePath, tmpPath, variant, controller.signal);
         await rm(sourcePath, { force: true }).catch(() => undefined);
         const digest = await this.hashFile(tmpPath);
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, selection.container, profile, variant);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, selection.container, profile, variant, quotaBytes);
       } else if (remote) {
         const digest = await this.fetchToFile(
           trackId,
@@ -158,12 +169,12 @@ export class DownloadService {
           tmpPath,
           onProgress,
         );
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant, quotaBytes);
       } else {
         // Local/demo tracks are copied verbatim.
         await copyFile(track.path, tmpPath);
         const digest = await this.hashFile(tmpPath);
-        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant);
+        await this.finishDownload(trackId, finalPath, tmpPath, digest, container, profile, variant, quotaBytes);
       }
 
       const summary = await this.summary(trackId, finalPath, container);
@@ -182,6 +193,8 @@ export class DownloadService {
       this.options.logger.warn('download.failed', { trackId, error: message, variant });
       onProgress?.({ trackId, receivedBytes: 0, totalBytes: null, done: true, error: message });
       return fail('INTERNAL_ERROR', message);
+    } finally {
+      this.active.delete(trackId);
     }
   }
 
@@ -241,7 +254,7 @@ export class DownloadService {
   ): Promise<string> {
     const maxBytes = this.options.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES;
     const stallMs = this.options.stallTimeoutMs ?? DOWNLOAD_STALL_TIMEOUT_MS;
-    const controller = new AbortController();
+    const controller = this.active.get(trackId)!;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => {
       if (timer) clearTimeout(timer);
@@ -305,7 +318,6 @@ export class DownloadService {
       return transform.digest();
     } finally {
       if (timer) clearTimeout(timer);
-      controller.abort();
     }
   }
 
@@ -313,6 +325,7 @@ export class DownloadService {
     source: string,
     target: string,
     variant: PodcastDownloadVariant,
+    signal: AbortSignal,
   ): Promise<void> {
     const binary = this.options.ffmpegPath ?? process.env['STATOCYST_FFMPEG'] ?? 'ffmpeg';
     const args =
@@ -339,7 +352,7 @@ export class DownloadService {
             target,
           ];
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      const child = spawn(binary, args, { signal, stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = `${stderr}${chunk.toString()}`.slice(-2000);
@@ -441,8 +454,15 @@ export class DownloadService {
     container: string | null,
     profile: DownloadProfile,
     variant: PodcastDownloadVariant,
+    quotaBytes: number,
   ): Promise<void> {
     const info = await stat(tmpPath);
+    const records = await this.database.listDownloads();
+    const used = records.reduce((total, row) => total + (row.trackId === trackId ? 0 : row.sizeBytes), 0);
+    const disk = await statfs(this.options.downloadsDirectory);
+    const limit = quotaBytes || Math.min(10 * 1024 ** 3, (disk.bavail * disk.bsize + used + info.size) / 4);
+    if (used + info.size > limit) throw new Error('Offline limit reached. Remove downloads or raise the limit in Settings.');
+    this.active.get(trackId)?.signal.throwIfAborted();
     await rename(tmpPath, finalPath);
     await this.database.saveDownload({
       trackId,
@@ -497,7 +517,7 @@ export class DownloadService {
       container: record.container,
       verified,
       createdAt: record.createdAt,
-      mediaForm: track?.mediaForm,
+      mediaForm: savedForm(record.variant, track?.mediaForm ?? 'audio'),
       profile: record.profile,
       variant: record.variant,
     };

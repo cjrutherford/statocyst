@@ -7,7 +7,6 @@ import { HapticsService } from '../core/haptics.service';
 import { PlaybackStore } from '../core/playback.store';
 import { PodcastPlaybackStore } from '../core/podcast-playback.store';
 import { NavigationStore } from '../core/navigation.store';
-import { isNativePlatform } from '../core/bridge';
 import { formatDuration } from '../core/format';
 
 @Component({
@@ -41,7 +40,7 @@ import { formatDuration } from '../core/format';
       >
         <span class="player__art">
           <sc-artwork [track]="track()" size="md" />
-          @if (native && isVideo() && videoPresentation() === 'video' && navigation.view() !== 'now') {
+          @if (isVideo() && videoPresentation() === 'video' && navigation.view() !== 'now') {
             <sc-podcast-video-stage class="player__video" [compact]="true" />
           }
         </span>
@@ -740,7 +739,6 @@ export class PlayerBarComponent {
   protected readonly playback = inject(PlaybackStore);
   protected readonly podcastPlayback = inject(PodcastPlaybackStore);
   protected readonly navigation = inject(NavigationStore);
-  protected readonly native = isNativePlatform();
   protected readonly formatDuration = formatDuration;
 
   protected readonly accent = inject(ArtworkAccentStore);

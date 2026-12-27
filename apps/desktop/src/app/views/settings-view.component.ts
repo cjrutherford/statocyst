@@ -367,7 +367,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
         </section>
         }
 
-        @if (isNative() && tab() === 'general') {
+        @if ((isNative() || canVibrate) && tab() === 'general') {
         <section class="card card--wide" aria-labelledby="haptics-heading">
           <div class="card__head">
             <div>
@@ -543,7 +543,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
             }
           </div>
 
-          @if (downloads.supported && isNative() && !isIos()) {
+          @if (downloads.supported && !isIos()) {
             <div class="field">
               <span class="field__label" id="dl-network-label">Download over</span>
               <div class="segmented" role="radiogroup" aria-labelledby="dl-network-label">
@@ -554,7 +554,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                   [class.is-active]="settings.settings().downloadWifiOnly"
                   (click)="setDownloadWifiOnly(true)"
                 >
-                  Wi-Fi only
+                  {{ isNative() ? 'Wi-Fi only' : 'Avoid metered networks' }}
                 </button>
                 <button
                   type="button"
@@ -567,7 +567,12 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 </button>
               </div>
               <p class="card__hint">
-                On a metered connection a Wi-Fi-only queue waits instead of spending your data.
+                @if (isNative()) {
+                  On a metered connection a Wi-Fi-only queue waits instead of spending your data.
+                } @else {
+                  Downloads pause between files when the device reports cellular, metered or data saver mode.
+                  If the network type is unknown, downloads continue. Unfinished files restart when you reopen the player.
+                }
               </p>
             </div>
 
@@ -587,7 +592,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 }
               </div>
               <p class="card__hint">
-                Auto keeps pinned audio under 10 GB and never uses more than a quarter of free space.
+                Auto limits saved media to 10 GB or a quarter of available storage when reported, whichever is smaller.
               </p>
             </div>
           }
@@ -1139,6 +1144,7 @@ export class SettingsViewComponent {
   protected readonly settings = inject(SettingsStore);
   protected readonly isNative = isNativePlatform;
   protected readonly isWeb = isWebPlatform();
+  protected readonly canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
   protected readonly isIos = computed(
     () => (this.info()?.platform ?? nativePlatform()) === 'ios',
   );

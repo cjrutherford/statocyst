@@ -235,7 +235,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                 >
                   <option value="original">Original</option>
                   <option value="audio-only">Audio only</option>
-                  @if (!web) {
+                  @if (!web || canConvertVideo) {
                     <option value="video-480p">480p</option>
                     <option value="video-720p">720p</option>
                   }
@@ -609,7 +609,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                       id="podcast-search"
                       type="search"
                       autocomplete="off"
-                      placeholder="Search shows or paste a feed URL"
+                      placeholder="Search shows or paste a feed or Apple Podcasts link"
                       [value]="searchQuery()"
                       (input)="searchQuery.set(value($event))"
                     />
@@ -2743,6 +2743,7 @@ export class PodcastsViewComponent {
   }
 
   protected readonly web = isWebPlatform();
+  protected readonly canConvertVideo = typeof VideoEncoder !== 'undefined' && typeof AudioEncoder !== 'undefined';
   protected readonly isFeedUrl = computed(() => /^https?:\/\//i.test(this.searchQuery().trim()));
 
   protected submitSearch(event: Event): void {

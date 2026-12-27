@@ -179,7 +179,7 @@ describe('web plugin: catalog and streaming', () => {
     const { plugin } = setup(() => json({}));
     expect(plugin.pickFiles).toBeTypeOf('function');
     expect(plugin.downloadTrack).toBeTypeOf('function');
-    for (const name of ['setQueue', 'play', 'getPlaybackState', 'addListener', 'enqueueDownloads']) {
+    for (const name of ['setQueue', 'play', 'getPlaybackState', 'enqueueDownloads']) {
       expect((plugin as Record<string, unknown>)[name]).toBeUndefined();
     }
   });
@@ -245,4 +245,15 @@ describe('browser media', () => {
     expect(result.body).toContain('Science &amp; Nature');
     expect(result.body).toContain('https://example.com/media.mp3');
   });
+});
+
+it('uses the selected Jellyfin session for Instant Mix without putting its token in the URL', async () => {
+  const ctx = setup(() => json({ Items: [{ Id: 'b' }, {}, { Id: 'a' }] }));
+  await ctx.plugin.saveSession({ serverId: 'one', userId: 'user', token: 'secret', url: 'https://jf.example.com' });
+  expect(await ctx.plugin.instantMix('two', 'a')).toEqual([]);
+  expect(ctx.fetch).not.toHaveBeenCalled();
+  expect(await ctx.plugin.instantMix('one', 'a')).toEqual(['b', 'a']);
+  const [url, init] = ctx.fetch.mock.calls[0];
+  expect(url).toBe('https://jf.example.com/Items/a/InstantMix?userId=user&limit=100');
+  expect(new Headers(init?.headers).get('authorization')).toContain('Token="secret"');
 });

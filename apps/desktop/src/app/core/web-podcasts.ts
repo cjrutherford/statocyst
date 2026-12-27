@@ -2,7 +2,7 @@ import type { PodcastEpisode, PodcastFeed, PodcastFeedPatch } from '@statocyst/c
 import { checkHttpUrl, normalizeFeedUrl, podcastPathKey, type ParsedPodcastEpisode } from '@statocyst/podcast-core';
 import type { WebPluginDeps } from './web-plugin';
 
-interface Show { feed: PodcastFeed; episodes: PodcastEpisode[] }
+interface Show { feed: PodcastFeed; episodes: (PodcastEpisode & Partial<Pick<ParsedPodcastEpisode, 'transcriptUrl' | 'chaptersUrl'>>)[] }
 type Progress = Pick<PodcastEpisode, 'played' | 'completed' | 'resumePositionMs' | 'playCount' | 'lastPlayedAt'>;
 const emptyProgress: Progress = { played: false, completed: false, resumePositionMs: 0, playCount: 0, lastPlayedAt: null };
 
@@ -87,7 +87,18 @@ export function webPodcasts({ catalog, fetch }: WebPluginDeps,
         return { body, status: 200, finalUrl: request.url, contentType: 'application/rss+xml' };
       }
     },
-    fetchPodcastSideDocument: fetchText,
+    async fetchPodcastSideDocument({ url }: { url: string }) {
+      const key = 'side:' + secure(url);
+      try {
+        const result = await fetchText({ url });
+        await catalog.set(key, result).catch(() => {});
+        return result;
+      } catch (error) {
+        const cached = await catalog.get(key);
+        if (cached) return cached;
+        throw error;
+      }
+    },
     async cachePodcastArtwork({ url }: { url: string }) { return { url: secure(url), path: secure(url) }; },
     async listPodcastFeeds() {
       const result: PodcastFeed[] = [];
@@ -140,6 +151,9 @@ export function webPodcasts({ catalog, fetch }: WebPluginDeps,
       await catalog.remove(showKey(feedId));
       const keys = new Set(await catalog.keys());
       for (const item of show.episodes) {
+        for (const url of [item.transcriptUrl, item.chaptersUrl]) {
+          if (url && keys.has('side:' + url)) await catalog.remove('side:' + url);
+        }
         if (keys.has('progress:' + item.id)) await catalog.remove('progress:' + item.id);
         if (keys.has('pin:' + item.id)) await removePin({ trackId: item.id });
       }

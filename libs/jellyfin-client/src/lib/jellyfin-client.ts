@@ -456,3 +456,15 @@ export async function listAudioItems(
     totalRecordCount: (asNumber(record['TotalRecordCount']) ?? items.length) || items.length,
   };
 }
+
+/** Return server item IDs only. The renderer maps them into the originating library. */
+export async function instantMix(session: { url: string; token: string; userId: string }, itemId: string,
+  identity: ClientIdentity, fetchImpl: FetchLike = fetch): Promise<string[]> {
+  const base = normalizeBaseUrl(session.url);
+  if (!base || !session.token || !session.userId || !itemId || /^\.+$/.test(itemId)) return [];
+  const query = new URLSearchParams({ userId: session.userId, limit: '100' });
+  const data = await requestJson(fetchImpl, base + '/Items/' + encodeURIComponent(itemId) + '/InstantMix?' + query,
+    { method: 'GET', credentials: 'omit', headers: { Authorization: authorizationHeader(identity, session.token) } }, 5000
+  ) as { Items?: { Id?: string }[] };
+  return (data.Items ?? []).flatMap(row => typeof row.Id === 'string' ? [row.Id] : []);
+}

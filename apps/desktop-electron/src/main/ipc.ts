@@ -444,6 +444,8 @@ export function registerIpc(context: IpcContext): void {
     return context.shares.deleteShare(input["serverId"], input["id"], input["mode"]);
   });
 
+  handle(CHANNELS.jellyfinInstantMix, (serverId: unknown, itemId: unknown) =>
+    context.jellyfin.instantMix(String(serverId ?? ''), String(itemId ?? '')));
   handle(CHANNELS.jellyfinExportSession, (serverId: unknown) => context.jellyfin.exportSession(String(serverId ?? '')));
 
   handle(CHANNELS.jellyfinImportSession, (args: unknown) => {
@@ -606,6 +608,9 @@ export function registerIpc(context: IpcContext): void {
     return ok({ path: result.filePath, bytes: Buffer.byteLength(xml) });
   });
 
+  handle(CHANNELS.downloadCancel, (trackId: unknown) => {
+    if (typeof trackId === 'string') context.downloads.cancel(trackId);
+  });
   handle(CHANNELS.downloadAdd, async (trackId: unknown, variant: unknown, profile: unknown) => {
     if (typeof trackId !== 'string' || trackId.length === 0) {
       return fail('INVALID_ARGUMENT', 'trackId must be a non-empty string');
@@ -625,6 +630,7 @@ export function registerIpc(context: IpcContext): void {
       },
       selected,
       profile === 'balanced' || profile === 'saver' || profile === 'original' ? profile : context.settings.get().downloadQuality,
+      context.settings.get().downloadQuotaBytes,
     );
   });
 

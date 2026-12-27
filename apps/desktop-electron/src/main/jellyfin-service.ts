@@ -12,6 +12,7 @@ import {
   discover,
   initiateQuickConnect,
   JellyfinError as ClientError,
+  instantMix,
   listAudioItems,
   normalizeBaseUrl,
   quickConnectStatus,
@@ -283,6 +284,11 @@ export class JellyfinService {
   }
 
   /** The stored session of one server, decrypted, for the account sync's token vault. */
+  async instantMix(serverId: string, itemId: string) {
+    const result = await this.exportSession(serverId);
+    return result.ok ? instantMix(result.value, itemId, this.options.identity, this.fetchImpl) : [];
+  }
+
   async exportSession(serverId: string): Promise<JellyfinResult<JellyfinSessionExport>> {
     const session = await this.resolveServerSession(serverId);
     const account = session ? await this.options.database.getJellyfinAccount(serverId) : null;
