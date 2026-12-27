@@ -418,6 +418,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
             </span>
           </label>
 
+          @if (automatic.error()) { <p role="alert">{{ automatic.error() }}</p> }
           @if (externalArtwork() !== null) {
             <label class="toggle-row">
               <input
@@ -429,12 +430,13 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
                 <strong>Fetch missing artwork online</strong>
                 <span>
                   Looks up cover art and artist photos on MusicBrainz, the Cover Art Archive and
-                  Wikimedia Commons for songs that have none. This sends the artist and album names
+                  Wikimedia Commons for songs that have none. This sends the artist, album and year
                   (not your files or account) to those services. Off by default; found images are
                   cached on this device.
                 </span>
               </span>
             </label>
+            <p class="card__hint">{{ automatic.summary() }}</p>
             <div class="artwork-refresh">
               <button
                 type="button"
@@ -447,7 +449,7 @@ type SettingsTab = 'general' | 'jellyfin' | 'storage' | 'car' | 'diagnostics' | 
               </button>
               <span class="card__hint">
                 Clears cached covers and artist photos, then reloads them from the enabled sources.
-                Use this after changing tags or when a cover looks wrong.
+                Manual cover choices are preserved. Open Edit artwork on an album to review a match.
               </span>
             </div>
           }
@@ -1239,7 +1241,8 @@ export class SettingsViewComponent {
 
   protected readonly isPackaged = computed(() => this.info()?.packaged ?? false);
 
-  protected readonly externalArtwork = signal<boolean | null>(null);
+  protected readonly automatic = this.library.automatic;
+  protected readonly externalArtwork = this.automatic.enabled;
   protected readonly reanalyzingArtwork = signal(false);
   protected readonly browseAccess = signal<{ allowed: string[]; denied: string[] } | null>(null);
 
@@ -1252,17 +1255,7 @@ export class SettingsViewComponent {
     });
     void this.refresh();
     void this.refreshBrowseAccess();
-    void this.refreshExternalArtwork();
-  }
 
-  protected async refreshExternalArtwork(): Promise<void> {
-    if (!isNativePlatform()) return;
-    try {
-      const api = bridge();
-      if (api.getExternalArtwork) this.externalArtwork.set((await api.getExternalArtwork()).enabled);
-    } catch {
-      this.externalArtwork.set(null);
-    }
   }
 
   protected async reanalyzeArtwork(): Promise<void> {
@@ -1276,11 +1269,17 @@ export class SettingsViewComponent {
   }
 
   protected async setExternalArtwork(event: Event): Promise<void> {
-    const api = bridge();
-    if (!api.setExternalArtwork) return;
-    const enabled = (event.target as HTMLInputElement | null)?.checked ?? false;
-    this.externalArtwork.set((await api.setExternalArtwork({ enabled })).enabled);
-    await this.library.refresh();
+    const input = event.target as HTMLInputElement;
+    input.disabled = true;
+    try {
+      await this.automatic.toggle(input.checked);
+      await this.library.refresh();
+    } catch {
+      input.checked = !!this.externalArtwork();
+      this.toasts.error('Could not change the artwork preference');
+    } finally {
+      input.disabled = false;
+    }
   }
 
   protected async refreshBrowseAccess(): Promise<void> {

@@ -75,6 +75,7 @@ function toTrackUpsert(item: JellyfinAudioItem, sourceId: string, jellyfinId: st
     title: item.name,
     artist,
     album: item.album,
+    albumId: item.albumId,
     albumArtist: item.albumArtist ?? artist,
     trackNo: item.indexNumber,
     discNo: item.parentIndexNumber,

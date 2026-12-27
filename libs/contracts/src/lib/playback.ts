@@ -67,6 +67,7 @@ export interface Track {
   artist: string;
   album: string;
   albumArtist?: string;
+  albumId?: string | null;
   durationMs: number;
   artworkUrl: string | null;
   /** Artist photo (Android, only when online artwork is enabled). */

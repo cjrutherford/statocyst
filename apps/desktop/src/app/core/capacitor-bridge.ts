@@ -1233,6 +1233,8 @@ export class CapacitorBridge {
       title: String(raw['title'] ?? 'Untitled'),
       artist: String(raw['artist'] ?? 'Unknown artist'),
       album: String(raw['album'] ?? 'Unknown album'),
+      albumId: typeof raw['albumId'] === 'string' ? raw['albumId'] : null,
+      jellyfinServerId: typeof raw['jellyfinServerId'] === 'string' ? raw['jellyfinServerId'] : null,
       albumArtist: String(raw['albumArtist'] ?? raw['artist'] ?? 'Unknown artist'),
       durationMs: Number(raw['durationMs'] ?? 0),
       artworkUrl,

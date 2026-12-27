@@ -6,3 +6,5 @@ export * from './lib/channels';
 export * from './lib/validate';
 export * from './lib/deep-link';
 export * from './lib/auth';
+export * from './lib/album-artwork';
+export * from './lib/album-match';

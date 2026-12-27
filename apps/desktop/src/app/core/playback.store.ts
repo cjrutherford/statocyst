@@ -1,3 +1,4 @@
+import { AlbumArtworkStore } from './album-artwork.store';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import type {
   PlaybackCommand,
@@ -92,7 +93,11 @@ export class PlaybackStore {
   });
   readonly lastTrackChange = signal<QueueEntryView | null>(null);
 
-  readonly track = computed<Track | null>(() => this.snapshot().track);
+  private readonly artwork = inject(AlbumArtworkStore);
+  readonly track = computed<Track | null>(() => {
+    const track = this.snapshot().track;
+    return track ? this.artwork.resolve(track) : null;
+  });
   readonly isPlaying = computed(() => {
     const state = this.snapshot().state;
     return state === 'playing' || state === 'buffering' || state === 'waiting-network';
