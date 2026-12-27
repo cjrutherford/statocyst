@@ -172,8 +172,6 @@ export function createWebPlugin(deps: WebPluginDeps) {
     id: string,
   ): RawTrack {
     const artistName = item.artists[0] ?? item.albumArtist;
-    // Android keys cover art by album id when the track has one; the web build has no album id
-    // in the shared client item, so the track's own image tag is used.
     const artworkUrl = item.imageTag
       ? `${server.url}/Items/${encodeURIComponent(item.id)}/Images/Primary?tag=${encodeURIComponent(item.imageTag)}&maxWidth=600`
       : null;
@@ -197,7 +195,7 @@ export function createWebPlugin(deps: WebPluginDeps) {
       sizeBytes: item.size ?? 0,
       bitrate: item.bitrate,
       jellyfinImageTag: item.imageTag,
-      albumId: null,
+      albumId: item.albumId ?? null,
       mediaKind: 'music',
       mediaForm: 'audio',
       artworkUrl,

@@ -1917,15 +1917,13 @@ class StatocystPlugin : Plugin() {
         if (t.sourceKind == "podcast") {
             return t.artworkPath?.let { LocalMediaServer.localUri(context, File(it)) }
         }
-        val artist = t.albumArtist ?: t.artist
+        // The shared renderer handles missing covers after trying the source.
         if (!t.sourceKind.startsWith("jellyfin")) {
-            return LocalMediaServer.extArtUri(context, artist, t.album, null, null, t.artworkPath)
-                ?: t.artworkPath?.let { LocalMediaServer.localUri(context, File(it)) }
+            return t.artworkPath?.let { LocalMediaServer.localUri(context, File(it)) }
         }
         val itemId = t.albumId?.takeIf { it.isNotEmpty() } ?: t.path.ifEmpty { t.id.removePrefix("jf-") }
         val tag = t.jellyfinImageTag.orEmpty().takeIf { !t.albumId.isNullOrEmpty() } ?: ""
-        return LocalMediaServer.extArtUri(context, artist, t.album, itemId, tag)
-            ?: LocalMediaServer.artUri(context, itemId, tag)
+        return LocalMediaServer.artUri(context, itemId, tag)
     }
 
     /** Opt-in MusicBrainz artist photo for tracks with no Jellyfin artwork of their own; null otherwise. */

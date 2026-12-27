@@ -3,10 +3,12 @@ import {
   Component,
   computed,
   effect,
+  inject,
   input,
   signal,
   untracked,
 } from '@angular/core';
+import { AlbumArtworkStore } from '../core/album-artwork.store';
 import type { Track } from '@statocyst/contracts';
 
 export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
@@ -24,7 +26,7 @@ export type ArtworkSize = 'sm' | 'md' | 'lg' | 'hero';
           [alt]="alt()"
           loading="lazy"
           decoding="async"
-          (error)="failed.set(true)"
+          (error)="imageFailed()"
         />
       } @else {
         <div class="art__fallback" aria-hidden="true">
@@ -116,13 +118,22 @@ export class ArtworkComponent {
   readonly size = input<ArtworkSize>('md');
 
   protected readonly failed = signal(false);
-  protected readonly url = computed(() => this.src() ?? this.track()?.artworkUrl ?? null);
+  private readonly covers = inject(AlbumArtworkStore);
+  protected readonly url = computed(() => {
+    const track = this.track();
+    return this.src() ?? (track ? this.covers.resolve(track).artworkUrl : null);
+  });
   protected readonly alt = computed(() => {
     const custom = this.altText();
     if (custom) return custom;
     const track = this.track();
     return track ? `${track.title} by ${track.artist}` : 'Artwork';
   });
+
+  protected imageFailed() {
+    this.failed.set(true);
+    this.covers.automatic.failedSource(this.url());
+  }
 
   constructor() {
     effect(() => {

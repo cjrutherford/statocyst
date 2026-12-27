@@ -63,6 +63,7 @@ export interface TrackUpsert {
   artist: string;
   album: string;
   albumArtist?: string | null;
+  albumId?: string | null;
   trackNo?: number | null;
   discNo?: number | null;
   year?: number | null;
@@ -413,6 +414,7 @@ function toTrack(row: Row): StoredTrack {
     title: text(row, 'title'),
     artist: text(row, 'artist'),
     album: text(row, 'album'),
+    albumId: nullableText(row, 'album_id'),
     albumArtist: nullableText(row, 'album_artist') ?? text(row, 'artist'),
     trackNo: nullableInteger(row, 'track_no'),
     discNo: nullableInteger(row, 'disc_no'),
@@ -1000,7 +1002,7 @@ export class StatocystDatabase {
       await executor.execute({
         sql: `UPDATE media_item SET
           source_id = ?, path = ?, file_name = ?, ext = ?, size_bytes = ?, mtime_ms = ?,
-          title = ?, artist = ?, album = ?, album_artist = ?, track_no = ?, disc_no = ?,
+          title = ?, artist = ?, album = ?, album_artist = ?, album_id = ?, track_no = ?, disc_no = ?,
           year = ?, genre = ?, duration_ms = ?, bitrate = ?, sample_rate = ?, channels = ?,
           codec = ?, format = ?, artwork_path = ?, jellyfin_image_tag = ?, media_kind = ?,
           media_form = ?, updated_at = ?, missing = 0
@@ -1016,6 +1018,7 @@ export class StatocystDatabase {
           input.artist,
           input.album,
           input.albumArtist ?? null,
+          input.albumId ?? null,
           input.trackNo ?? null,
           input.discNo ?? null,
           input.year ?? null,
@@ -1041,10 +1044,10 @@ export class StatocystDatabase {
     await executor.execute({
       sql: `INSERT INTO media_item (
         id, source_id, path, path_key, file_name, ext, size_bytes, mtime_ms,
-        title, artist, album, album_artist, track_no, disc_no, year, genre,
+        title, artist, album, album_artist, album_id, track_no, disc_no, year, genre,
         duration_ms, bitrate, sample_rate, channels, codec, format, artwork_path,
         jellyfin_image_tag, media_kind, media_form, added_at, updated_at, missing
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       args: [
         id,
         input.sourceId,
@@ -1058,6 +1061,7 @@ export class StatocystDatabase {
         input.artist,
         input.album,
         input.albumArtist ?? null,
+        input.albumId ?? null,
         input.trackNo ?? null,
         input.discNo ?? null,
         input.year ?? null,

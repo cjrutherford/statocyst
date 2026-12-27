@@ -1,3 +1,5 @@
+import { albumKey } from '@statocyst/contracts';
+import { AlbumArtworkEditorComponent } from '../components/album-artwork-editor.component';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -40,14 +42,18 @@ import {
 import { isOnDeviceTrack } from './track-source';
 
 type SortKey = 'artist' | 'title' | 'album' | 'duration';
-type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album: string; artist: string };
+type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; identity: string; album: string; artist: string };
 
 @Component({
   selector: 'sc-library-view',
   standalone: true,
-  imports: [ArtworkComponent, IconComponent, JellyfinPanelComponent],
+  imports: [AlbumArtworkEditorComponent, ArtworkComponent, IconComponent, JellyfinPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (editingTracks()[0]; as track) {
+      <sc-album-artwork-editor [track]="track" [count]="editingTracks().length" [current]="editingCover()"
+        (dismissed)="editing.set(null)" />
+    }
     <section class="view" aria-labelledby="library-heading">
       <header class="view__head">
         <div>
@@ -505,13 +511,13 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                   </div>
                 </header>
                 <div class="album-grid">
-                  @for (album of detailAlbums(); track album.album; let index = $index) {
-                    <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist)">
+                  @for (album of detailAlbums(); track album.identity; let index = $index) {
+                    <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist, album.identity)" (contextmenu)="editAlbum($event, album.identity)">
                       <span class="album-card__art">
                         <sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" />
                       </span>
                       <span class="album-card__name">{{ album.album }}</span>
-                      <span class="album-card__count">{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
+                      <span class="album-card__count">{{ album.sourceLabel }} · {{ album.year ? album.year + ' · ' : '' }}{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
                     </button>
                   }
                 </div>
@@ -523,6 +529,7 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
                   <div class="detail__text">
                     <span class="eyebrow">Album</span>
                     <h2>{{ d.album }}</h2>
+                    <button type="button" class="btn btn--quiet" [disabled]="!detailTracks().length" (click)="editing.set(d.identity)">Edit artwork</button>
                     <p class="detail__meta">
                       <button type="button" class="link" (click)="openArtist(d.artist)">{{ d.artist }}</button>
                       · {{ detailMeta() }}
@@ -592,14 +599,14 @@ type LibraryDetail = { kind: 'artist'; artist: string } | { kind: 'album'; album
               (focusin)="onGridFocusIn($event)"
               (focusout)="onGridFocusOut()"
             >
-              @for (album of aw.items; track album.album + '::' + album.artist; let index = $index) {
-                  <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist)">
+              @for (album of aw.items; track album.identity; let index = $index) {
+                  <button type="button" class="album-card" [style.--i]="index" (click)="openAlbum(album.album, album.artist, album.identity)" (contextmenu)="editAlbum($event, album.identity)">
                   <span class="album-card__art">
                     <sc-artwork [src]="album.artwork" [altText]="album.album" size="hero" />
                   </span>
                   <span class="album-card__name">{{ album.album }}</span>
                   <span class="album-card__artist">{{ album.artist }}</span>
-                  <span class="album-card__count">{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
+                  <span class="album-card__count">{{ album.sourceLabel }} · {{ album.year ? album.year + ' · ' : '' }}{{ album.tracks }} track{{ album.tracks === 1 ? '' : 's' }}</span>
                 </button>
               } @empty {
                 <p class="empty__text">No albums match. Try another search.</p>
@@ -2296,7 +2303,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     for (const track of this.library.tracks()) {
       const key = track.albumArtist ?? track.artist;
       const entry = map.get(key) ?? { albums: new Set<string>(), tracks: 0, artwork: null, photo: null };
-      entry.albums.add(track.album);
+      entry.albums.add(albumKey(track));
       entry.tracks += 1;
       entry.artwork ??= track.artworkUrl;
       entry.photo ??= track.artistArtworkUrl ?? null;
@@ -2325,7 +2332,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
       artist: identity,
       primary: identity,
       secondary: rows.flatMap((track) => [track.artist, track.album, track.title]),
-      albums: new Set(rows.map((track) => track.album)).size,
+      albums: new Set(rows.map(albumKey)).size,
       tracks: rows.length,
       artwork: rows.find((track) => track.artistArtworkUrl)?.artistArtworkUrl ?? rows.find((track) => track.artworkUrl)?.artworkUrl ?? null,
     }));
@@ -2334,14 +2341,15 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   private readonly albumIndex = computed(() => {
     const grouped = new Map<string, Track[]>();
     for (const track of this.availableTracks()) {
-      const artist = track.albumArtist ?? track.artist;
-      const identity = `${artist}\u0000${track.album}`;
+      const identity = albumKey(track);
       const group = grouped.get(identity);
       if (group) group.push(track);
       else grouped.set(identity, [track]);
     }
     return [...grouped].map(([identity, rows]) => ({
       identity,
+      sourceLabel: rows[0].sourceLabel,
+      year: rows[0].year,
       album: rows[0].album,
       artist: rows[0].albumArtist ?? rows[0].artist,
       artwork: rows.find((track) => track.artworkUrl)?.artworkUrl ?? null,
@@ -2358,7 +2366,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
   protected readonly detailTracks = computed(() => {
     const d = this.detail();
     if (!d) return [] as Track[];
-    const rows = this.library.tracks().filter((t) => (t.albumArtist ?? t.artist) === d.artist && (d.kind === 'artist' || t.album === d.album));
+    const rows = this.library.tracks().filter((t) => d.kind === 'artist' ? (t.albumArtist ?? t.artist) === d.artist : albumKey(t) === d.identity);
     return rows.sort(
       (a, b) =>
         (d.kind === 'artist' ? a.album.localeCompare(b.album) : 0) ||
@@ -2376,7 +2384,7 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     const d = this.detail();
     if (!d) return null;
     if (d.kind === 'artist') return this.artists().find((a) => a.artist === d.artist)?.artwork ?? null;
-    return this.library.albums().find((a) => a.album === d.album && a.artist === d.artist)?.artwork ?? null;
+    return this.library.albums().find((a) => a.identity === d.identity)?.artwork ?? null;
   });
 
   protected readonly detailMeta = computed(() => {
@@ -2491,9 +2499,21 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
     this.resetScroll();
   }
 
-  protected openAlbum(album: string, artist: string): void {
+  protected readonly editing = signal<string | null>(null);
+  protected readonly editingTracks = computed(() => {
+    const key = this.editing();
+    return key ? this.library.tracks().filter(track => albumKey(track) === key) : [];
+  });
+  protected readonly editingCover = computed(() => this.editingTracks().find(t => t.artworkUrl)?.artworkUrl ?? null);
+
+  protected editAlbum(event: Event, key: string): void {
+    event.preventDefault();
+    this.editing.set(key);
+  }
+
+  protected openAlbum(album: string, artist: string, identity: string): void {
     this.pushDetailOrigin();
-    this.detail.set({ kind: 'album', album, artist });
+    this.detail.set({ kind: 'album', album, artist, identity });
     this.scrollToTop();
   }
 
@@ -2505,6 +2525,10 @@ export class LibraryViewComponent implements AfterViewInit, OnDestroy {
 
   /** Shared by the visible Back button and the app's system Back dispatcher. */
   back(): boolean {
+    if (this.editing()) {
+      this.editing.set(null);
+      return true;
+    }
     if (this.contextMenu()) {
       this.closeContextMenu();
       return true;

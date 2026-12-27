@@ -362,6 +362,7 @@ export interface JellyfinAudioItem {
   name: string;
   album: string;
   albumArtist: string;
+  albumId?: string | null;
   artists: string[];
   runTimeTicks: number;
   productionYear: number | null;
@@ -407,6 +408,7 @@ function toAudioItem(record: Record<string, unknown>): JellyfinAudioItem | null 
     name,
     album,
     albumArtist,
+    albumId: asString(record['AlbumId']),
     artists,
     runTimeTicks: (asNumber(record['RunTimeTicks']) ?? 0) || 0,
     productionYear: asNumber(record['ProductionYear']),

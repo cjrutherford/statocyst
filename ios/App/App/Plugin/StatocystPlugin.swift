@@ -1711,6 +1711,7 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
             "bitrate": t.bitrate as Any,
             "jellyfinImageTag": t.jellyfinImageTag as Any,
             "albumId": t.albumId as Any,
+            "jellyfinServerId": t.serverId,
             "mediaKind": t.mediaKind,
             "mediaForm": StatocystDatabase.normalizedMediaForm(t.mediaForm),
             "artworkUrl": artworkFor(t) as Any,
@@ -1722,11 +1723,10 @@ public class StatocystPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
     }
 
     private func artworkFor(_ t: MediaItemEntity) -> String? {
-        if t.sourceKind == "podcast" {
+        if !t.sourceKind.hasPrefix("jellyfin") {
             guard let path = t.artworkPath, !path.isEmpty else { return nil }
             return LocalMediaServer.localUri(for: URL(fileURLWithPath: path))
         }
-        guard t.sourceKind.hasPrefix("jellyfin") else { return nil }
         let itemId = (t.albumId?.isEmpty == false) ? t.albumId! : String(t.id.dropFirst(t.id.hasPrefix("jf-") ? 3 : 0))
         let tag = (t.albumId?.isEmpty == false) ? (t.jellyfinImageTag ?? "") : ""
         return LocalMediaServer.artUri(itemId: itemId, tag: tag)

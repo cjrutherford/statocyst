@@ -346,9 +346,9 @@ describe('jellyfin track ids for share links', () => {
     const { db } = await open();
     const jf = await db.upsertSource({ kind: 'jellyfin', label: 'Home', rootPath: 'server-entry-1' });
     const local = await db.upsertSource({ kind: 'local', label: 'Music', rootPath: '/music' });
-    const remote = await db.upsertTrack(track({ sourceId: jf.id, path: 'item-abc', pathKey: 'jellyfin:j:item-abc' }));
+    const remote = await db.upsertTrack(track({ sourceId: jf.id, albumId: 'album-abc', path: 'item-abc', pathKey: 'jellyfin:j:item-abc' }));
     const file = await db.upsertTrack(track({ sourceId: local.id }));
-    expect(await db.getTrack(remote.track.id)).toMatchObject({ jellyfinServerId: 'server-entry-1', jellyfinItemId: 'item-abc' });
+    expect(await db.getTrack(remote.track.id)).toMatchObject({ jellyfinServerId: 'server-entry-1', jellyfinItemId: 'item-abc', albumId: 'album-abc' });
     expect(await db.getTrack(file.track.id)).toMatchObject({ jellyfinServerId: null, jellyfinItemId: null });
     await db.close();
   });

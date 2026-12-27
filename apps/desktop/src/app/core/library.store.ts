@@ -1,3 +1,5 @@
+import { albumKey } from '@statocyst/contracts';
+import { AlbumArtworkStore } from './album-artwork.store';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import type { ImportProgress, ImportSummary, LibraryStats, Track } from '@statocyst/contracts';
 import { bridge, bridgeAvailable } from './bridge';
@@ -15,7 +17,10 @@ const EMPTY_STATS: LibraryStats = {
 export class LibraryStore {
   private readonly toasts = inject(ToastStore);
 
-  readonly tracks = signal<Track[]>([]);
+  private readonly artwork = inject(AlbumArtworkStore);
+  readonly automatic = this.artwork.automatic;
+  private readonly sourceTracks = signal<Track[]>([]);
+  readonly tracks = computed(() => this.sourceTracks().map(track => this.artwork.resolve(track)));
   readonly stats = signal<LibraryStats>({ ...EMPTY_STATS });
   readonly loading = signal(false);
   readonly importing = signal(false);
@@ -54,15 +59,18 @@ export class LibraryStore {
 
   readonly isEmpty = computed(() => this.loaded() && this.tracks().length === 0);
   readonly albums = computed(() => {
-    const map = new Map<string, { album: string; artist: string; artwork: string | null; tracks: number }>();
+    const map = new Map<string, { identity: string; sourceLabel: string; year?: number | null; album: string; artist: string; artwork: string | null; tracks: number }>();
     for (const track of this.tracks()) {
-      const key = `${track.album}::${track.albumArtist ?? track.artist}`;
+      const key = albumKey(track);
       const existing = map.get(key);
       if (existing) {
         existing.tracks += 1;
         existing.artwork ??= track.artworkUrl;
       } else {
         map.set(key, {
+          identity: key,
+          sourceLabel: track.sourceLabel,
+          year: track.year,
           album: track.album,
           artist: track.albumArtist ?? track.artist,
           artwork: track.artworkUrl,
@@ -78,7 +86,8 @@ export class LibraryStore {
     this.loading.set(true);
     try {
       const tracks = await bridge().library.listTracks();
-      this.tracks.set(tracks);
+      this.sourceTracks.set(tracks);
+      this.automatic.index(tracks);
       this.loaded.set(true);
       if (!this.changeListening && typeof window !== 'undefined') {
         this.changeListening = true;
@@ -100,7 +109,8 @@ export class LibraryStore {
   async refresh(): Promise<void> {
     try {
       const tracks = await bridge().library.listTracks();
-      this.tracks.set(tracks);
+      this.sourceTracks.set(tracks);
+      this.automatic.index(tracks);
       void bridge()
         .library.stats()
         .then((stats) => this.stats.set(stats))
@@ -119,7 +129,7 @@ export class LibraryStore {
   notePlayed(trackId: string): void {
     const id = this.canonicalId(trackId);
     const playedAt = new Date().toISOString();
-    this.tracks.update((tracks) =>
+    this.sourceTracks.update((tracks) =>
       tracks.map((track) =>
         track.id === id
           ? { ...track, lastPlayedAt: playedAt, playCount: (track.playCount ?? 0) + 1 }
@@ -130,6 +140,7 @@ export class LibraryStore {
 
   async reanalyzeArtwork(): Promise<void> {
     try {
+      await this.automatic.clear();
       const result = await bridge().library.reanalyzeArtwork();
       await this.refresh();
       this.toasts.success(

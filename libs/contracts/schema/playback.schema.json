@@ -81,6 +81,7 @@
         "albumArtist": {
           "type": "string"
         },
+        "albumId": { "type": ["string", "null"] },
         "durationMs": {
           "type": "number",
           "minimum": 0
