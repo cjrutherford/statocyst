@@ -210,6 +210,25 @@ describe('browser media', () => {
     expect((await plugin.listDownloads()).downloads).toEqual([]);
   });
 
+  it('keeps completed and manually played episodes out of unplayed lists during replay', async () => {
+    const { plugin } = setup(() => json({}));
+    const { feed } = await plugin.savePodcastFeed({
+      feedJson: JSON.stringify({ feedUrl: 'https://example.com/show' }),
+      episodesJson: JSON.stringify([{ guid: 'one', pathKey: 'podcast:one' }]),
+    });
+    const episodeId = feed.id + '/podcast:one';
+    await plugin.podcastProgress(episodeId, 90000, true);
+    await plugin.podcastProgress(episodeId, 5000, false);
+    expect((await plugin.getPodcastEpisode({ episodeId })).episode).toMatchObject({
+      played: true, completed: true, resumePositionMs: 5000, playCount: 1,
+    });
+    await plugin.setPodcastEpisodePlayed({ episodeId, played: false });
+    expect((await plugin.listPodcastFeeds()).feeds[0].unplayedCount).toBe(1);
+    await plugin.setPodcastEpisodePlayed({ episodeId, played: true });
+    await plugin.podcastProgress(episodeId, 7000, false);
+    expect((await plugin.listPodcastFeeds()).feeds[0].unplayedCount).toBe(0);
+  });
+
   it('limits directory recovery to the selected public show and shields pasted URLs', async () => {
     const url = 'https://example.com/feed';
     const ctx = setup(target => {

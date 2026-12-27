@@ -86,6 +86,7 @@ export class PodcastPlaybackStore {
   readonly presentation = computed<'audio-only' | 'video'>(() => {
     const snapshot = this.snapshot();
     if (snapshot.presentation === 'video') return 'video';
+    if (snapshot.localMedia && snapshot.mediaForm === 'audio') return 'audio-only';
     if (
       snapshot.track?.videoAvailable === true &&
       snapshot.currentEntryId !== this.audioOnlyEntryId()
@@ -194,6 +195,8 @@ export class PodcastPlaybackStore {
     if (
       result.ok &&
       !isNativePlatform() &&
+      // Respect a downloaded audio source. The user can still select video manually.
+      !result.value.localMedia &&
       fresh.mediaForm !== 'video' &&
       fresh.alternates.some((form) => form.form === 'video')
     ) {

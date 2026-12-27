@@ -2,9 +2,12 @@ import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 
 const audio = resolve(__dirname, '../resources/demo/01-sonar-bloom.mp3');
-const feed = `<rss version="2.0"><channel><title>Sample show</title><description>Test feed</description>
+const feed = `<rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel><title>Sample show</title><description>Test feed</description>
   <item><title>First episode</title><guid>ep-one</guid>
     <enclosure url="https://publisher.example/audio.mp3" type="audio/mpeg" length="314000"/>
+    <podcast:alternateEnclosure type="video/mp4">
+      <podcast:source uri="https://publisher.example/video.mp4" contentType="video/mp4"/>
+    </podcast:alternateEnclosure>
   </item></channel></rss>`;
 
 test('imports music, subscribes, pins and plays an episode after an offline reload', async ({ page, context }) => {
@@ -45,6 +48,9 @@ test('imports music, subscribes, pins and plays an episode after an offline relo
   await page.locator('.nav__item').filter({ hasText: 'Offline' }).click();
   await page.getByText('First episode', { exact: true }).first().click();
   await expect.poll(() => page.evaluate(async () => (await (window as any).statocyst.playback.getSnapshot('podcast')).positionMs)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).statocyst.playback.getSnapshot('podcast'))).toMatchObject({
+    localMedia: true, mediaForm: 'audio', presentation: 'audio-only', videoAvailable: true,
+  });
   expect(errors).toEqual([]);
 });
 

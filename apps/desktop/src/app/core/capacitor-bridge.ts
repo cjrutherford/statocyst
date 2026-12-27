@@ -668,6 +668,7 @@ export class CapacitorBridge {
     // authenticated Jellyfin stream. Native resolution keeps offline playback
     // and range/seek behaviour identical to a remote stream.
     let mediaUrl: string | null = null;
+    let localMedia = false;
     const plugin = this.plugin();
     if (plugin?.playbackUrl) {
       try {
@@ -679,6 +680,7 @@ export class CapacitorBridge {
           quality: settings.quality,
           budgetBytes: settings.cacheBudgetBytes,
         });
+        localMedia = resolved?.local === true;
         mediaUrl = typeof resolved?.url === 'string' ? resolved.url : null;
         if (resolved?.mediaForm === 'audio' || resolved?.mediaForm === 'video') form = resolved.mediaForm;
       } catch {
@@ -712,6 +714,7 @@ export class CapacitorBridge {
         durationMs: track.durationMs,
         positionMs: startPositionMs,
         state: 'error',
+        localMedia: false,
         mediaForm: track.mediaForm ?? 'audio',
         presentation: track.mediaForm === 'video' ? 'video' : 'audio-only',
         videoAvailable: track.mediaForm === 'video',
@@ -728,6 +731,7 @@ export class CapacitorBridge {
       durationMs: track.durationMs,
       positionMs: startPositionMs,
       state: autoplay ? 'buffering' : 'paused',
+      localMedia,
       mediaForm: form ?? track.mediaForm ?? 'audio',
       presentation: (form ?? track.mediaForm) === 'video' ? 'video' : 'audio-only',
       videoAvailable: track.videoAvailable || track.mediaForm === 'video',
@@ -779,6 +783,7 @@ export class CapacitorBridge {
     return {
       ...this.snapshot,
       state: queue.currentEntryId ? 'paused' : 'idle',
+      localMedia: false,
       currentEntryId: queue.currentEntryId,
       positionMs: position.positionMs,
       durationMs: position.durationMs,

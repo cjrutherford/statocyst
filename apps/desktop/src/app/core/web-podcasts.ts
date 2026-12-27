@@ -160,7 +160,8 @@ export function webPodcasts({ catalog, fetch }: WebPluginDeps,
     async podcastProgress(id: string, position: number, completed: boolean) {
       const old = await progress(id);
       await catalog.set('progress:' + id, {
-        played: completed, completed, resumePositionMs: completed ? 0 : Math.round(position),
+        played: old.played || completed, completed: old.completed || completed,
+        resumePositionMs: completed ? 0 : Math.round(position),
         lastPlayedAt: new Date().toISOString(), playCount: old.playCount + Number(completed),
       });
     },
