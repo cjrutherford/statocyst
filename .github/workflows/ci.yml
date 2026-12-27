@@ -48,6 +48,8 @@ jobs:
         run: pnpm run fixtures
       - name: Build and run the Playwright suite
         run: xvfb-run -a pnpm run e2e
+      - name: Verify web player imports, podcasts and offline playback
+        run: pnpm run build:web && pnpm exec playwright test --config web-e2e/playwright.config.ts
       - name: Upload Playwright output
         if: failure()
         uses: actions/upload-artifact@v4

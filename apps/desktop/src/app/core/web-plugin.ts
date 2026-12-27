@@ -1,3 +1,8 @@
+import { rollingCache } from './web-cache';
+import { decideQuality } from '@statocyst/playback-core';
+import { webMedia } from './web-media';
+import type { DownloadProfile, PodcastDownloadVariant } from '@statocyst/contracts';
+import { webPodcasts } from './web-podcasts';
 import {
   JellyfinError,
   assertSecureBaseUrl,
@@ -17,8 +22,8 @@ import {
 
 /**
  * Browser implementation of the subset of the native `Statocyst` Capacitor plugin that
- * `CapacitorBridge` needs for Jellyfin sign-in, catalog sync and streaming. Method names and
- * result shapes mirror `StatocystPlugin.kt`. Native-player, download, import, relay and
+ * `CapacitorBridge` needs for Jellyfin, podcasts, local imports and offline playback. Method names and
+ * result shapes mirror `StatocystPlugin.kt`. Native-player, relay and
  * Android Auto methods are deliberately absent, so the bridge falls back to its `<audio>` path
  * and hides those features.
  *
@@ -95,6 +100,9 @@ function newDeviceId(): string {
 
 export function createWebPlugin(deps: WebPluginDeps) {
   const { storage } = deps;
+  const media = webMedia(deps);
+  const cache = rollingCache(deps.catalog);
+  const podcasts = webPodcasts(deps, media.removeDownload);
 
   function identity(): ClientIdentity {
     let deviceId = '';
@@ -217,6 +225,9 @@ export function createWebPlugin(deps: WebPluginDeps) {
   }
 
   return {
+    ...podcasts,
+    ...media,
+    ...cache,
     // ---- discovery and sign-in -------------------------------------------------
     async discoverServer({ url }: { url: string }) {
       const base = requireHttps(url);
@@ -280,6 +291,14 @@ export function createWebPlugin(deps: WebPluginDeps) {
       storage.removeItem(WEB_SESSIONS_KEY);
     },
     async removeServerData({ serverId }: { serverId: string }) {
+      const tracks = await deps.catalog.get(catalogKey(serverId));
+      if (Array.isArray(tracks)) {
+        const ids = new Set<string>(tracks.map(t => t.id));
+        await cache.forgetStreams(ids);
+        for (const { trackId } of (await media.listDownloads()).downloads) {
+          if (ids.has(trackId)) await media.removeDownload({ trackId });
+        }
+      }
       await deps.catalog.remove(catalogKey(serverId));
     },
     /** `{valid: true|false|null}`: null when the server cannot be reached (unknown). */
@@ -311,6 +330,8 @@ export function createWebPlugin(deps: WebPluginDeps) {
       for (const other of await allCatalogs()) {
         if (other.serverId !== serverId) for (const t of other.tracks) claimed.add(String(t['id']));
       }
+      const previous = await deps.catalog.get(catalogKey(serverId));
+      const known = new Map<string, string>(Array.isArray(previous) ? previous.map(t => [t.jellyfinItemId, t.id]) : []);
       const tag = (serverId.split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0)).toString(16);
 
       return guard(async () => {
@@ -323,12 +344,11 @@ export function createWebPlugin(deps: WebPluginDeps) {
           total = page.totalRecordCount;
           for (const item of page.items) {
             const plain = `jf-${item.id}`;
-            tracks.push(toRaw(item, server, claimed.has(plain) ? `jf-${tag}-${item.id}` : plain));
+            tracks.push(toRaw(item, server, known.get(item.id) ?? (claimed.has(plain) ? `jf-${tag}-${item.id}` : plain)));
           }
           startIndex += page.items.length;
           if (page.items.length === 0) break;
         } while (startIndex < total);
-        const previous = await deps.catalog.get(catalogKey(serverId));
         const before = Array.isArray(previous) ? previous.length : 0;
         // A listing that ran to the end replaces what the server held before.
         if (tracks.length > 0 && startIndex >= total) await deps.catalog.set(catalogKey(serverId), tracks);
@@ -336,7 +356,7 @@ export function createWebPlugin(deps: WebPluginDeps) {
       });
     },
     async listTracks() {
-      const tracks: RawTrack[] = [];
+      const tracks: RawTrack[] = (await media.localTracks()).map(track => ({ ...track }));
       for (const catalog of await allCatalogs()) tracks.push(...catalog.tracks);
       return { tracks };
     },
@@ -350,19 +370,56 @@ export function createWebPlugin(deps: WebPluginDeps) {
         missing: 0,
       };
     },
-    async removeTrack() {
-      return { removed: false };
+    async downloadTrack({ trackId, variant, profile }: { trackId: string; variant?: PodcastDownloadVariant; profile?: DownloadProfile }) {
+      const podcast = trackId.includes('/podcast:');
+      const episode = podcast ? (await podcasts.getPodcastEpisode({ episodeId: trackId })).episode : undefined;
+      const chosen = podcast && (variant === 'audio-only' || variant === 'video-480p' || variant === 'video-720p') ? variant : 'original';
+      const quality = !podcast && (profile === 'balanced' || profile === 'saver') ? profile : 'original';
+      const form = chosen === 'audio-only' ? 'audio' : chosen.startsWith('video-') ? 'video' : episode?.mediaForm ?? 'audio';
+      if (episode && form !== episode.mediaForm && !episode.alternates.some(a => a.form === form)) {
+        throw new Error('The publisher does not offer this format.');
+      }
+      const url = episode ? await podcasts.podcastUrl(trackId, form) : (await this.remoteUrl(trackId, quality)).url;
+      if (!url) throw new Error('This track is unavailable.');
+      return media.pin(trackId, url, chosen, form, quality);
     },
 
     // ---- playback -----------------------------------------------------------------
     /** Direct Jellyfin stream URL; `api_key` carries the session because `<audio>` sends no headers. */
-    async playbackUrl({ trackId }: { trackId: string }) {
+    async playbackUrl({ trackId, form, quality, bufferSeconds, budgetBytes }: {
+      trackId: string; form?: string; quality?: string; bufferSeconds?: number; budgetBytes?: number;
+    }) {
+      const saved = await media.localMedia(trackId, form);
+      if (saved) return saved;
+      if (trackId.includes('/podcast:')) return { url: await podcasts.podcastUrl(trackId, form), local: false };
+      const remote = await this.remoteUrl(trackId, quality === 'auto' ? 'auto' : 'original', bufferSeconds);
+      if (remote.url && budgetBytes) {
+        const cached = await cache.cachedStream(trackId);
+        if (cached) return cached;
+        if (new URL(remote.url).searchParams.get('static') === 'true') {
+          cache.observeStream(trackId, remote.url, budgetBytes);
+        }
+      }
+      return remote;
+    },
+    async remoteUrl(trackId: string, quality: DownloadProfile | 'auto' = 'original', bufferSeconds = 10) {
       for (const catalog of await allCatalogs()) {
         const track = catalog.tracks.find((t) => t['id'] === trackId);
         if (!track) continue;
         const session = readSessions()[String(track['jellyfinServerId'] ?? catalog.serverId)];
         if (!session?.token) return { url: null, local: false };
-        const base = buildAudioStreamUrl({ baseUrl: session.url, itemId: String(track['jellyfinItemId']), mode: 'direct' });
+        const connection = (globalThis.navigator as Navigator & { connection?: { downlink?: number; saveData?: boolean } })?.connection;
+        const mode = quality === 'auto' ? decideQuality({
+          preference: 'auto', directPlaySupported: true, transcodeAvailable: true,
+          sourceBitsPerSecond: Number(track['bitrate']) || null,
+          measuredBitsPerSecond: connection?.downlink ? connection.downlink * 1e6 : null,
+          bufferSeconds, metered: !!connection?.saveData,
+        }).mode : quality === 'original' ? 'direct' : 'transcode';
+        const base = buildAudioStreamUrl({
+          baseUrl: session.url, itemId: String(track['jellyfinItemId']),
+          mode: mode === 'transcode' ? 'transcode' : 'direct',
+          maxBitrateKbps: quality === 'saver' ? 96 : quality === 'balanced' ? 128 : 192,
+        });
         return { url: `${base}&api_key=${encodeURIComponent(session.token)}`, local: false };
       }
       return { url: null, local: false };
@@ -372,13 +429,13 @@ export function createWebPlugin(deps: WebPluginDeps) {
     async appInfo() {
       return { name: 'Statocyst', version: deps.version ?? 'web', platform: 'web', dataPath: '' };
     },
-    async diagnostics() {
+    async diagnostics({ budgetBytes = 2 * 1024 ** 3 } = {}) {
       const { tracks } = await this.listTracks();
       return {
         databasePath: '',
         logPath: '',
         databaseBytes: 0,
-        cacheBytes: 0,
+        cacheBytes: (await cache.cacheStats({ budgetBytes })).bytes,
         schemaVersion: 0,
         integrity: 'ok',
         queueEntries: 0,
@@ -410,8 +467,8 @@ export function createCatalogStore(): CatalogStore {
     if (!db) return undefined;
     return new Promise((resolve, reject) => {
       const request = fn(db.transaction('kv', mode).objectStore('kv'));
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.transaction!.oncomplete = () => resolve(request.result);
+      request.transaction!.onabort = () => reject(request.transaction?.error ?? new Error('Browser storage failed'));
     });
   };
   return {

@@ -646,7 +646,16 @@ export class CapacitorBridge {
     this.emitEvent({ type: 'queueChanged', queue: this.queueOf(context) });
   }
 
-  private async loadEntry(entryId: string, autoplay: boolean, startPositionMs = 0): Promise<void> {
+  private lastSaved = 0;
+  private bufferSeconds = 10;
+  private saveEpisodePosition(completed = false) {
+    const current = this.snapshot.track;
+    if (current?.mediaKind !== 'podcast' || this.nativePlayback) return;
+    this.lastSaved = Date.now();
+    void this.plugin()?.podcastProgress?.(current.id, this.snapshot.positionMs, completed)?.catch(() => undefined);
+  }
+
+  private async loadEntry(entryId: string, autoplay: boolean, startPositionMs = 0, form?: 'audio' | 'video'): Promise<void> {
     const entry = this.queue.entries.find((e) => e.entryId === entryId);
     if (!entry) return;
     const track = this.tracks.get(entry.trackId);
@@ -659,15 +668,21 @@ export class CapacitorBridge {
     // authenticated Jellyfin stream. Native resolution keeps offline playback
     // and range/seek behaviour identical to a remote stream.
     let mediaUrl: string | null = null;
+    let localMedia = false;
     const plugin = this.plugin();
     if (plugin?.playbackUrl) {
       try {
         const settings = await this.getSettings();
         const resolved = await plugin.playbackUrl({
           trackId: track.id,
+          form,
+          bufferSeconds: this.bufferSeconds,
+          quality: settings.quality,
           budgetBytes: settings.cacheBudgetBytes,
         });
+        localMedia = resolved?.local === true;
         mediaUrl = typeof resolved?.url === 'string' ? resolved.url : null;
+        if (resolved?.mediaForm === 'audio' || resolved?.mediaForm === 'video') form = resolved.mediaForm;
       } catch {
         mediaUrl = null;
       }
@@ -699,6 +714,7 @@ export class CapacitorBridge {
         durationMs: track.durationMs,
         positionMs: startPositionMs,
         state: 'error',
+        localMedia: false,
         mediaForm: track.mediaForm ?? 'audio',
         presentation: track.mediaForm === 'video' ? 'video' : 'audio-only',
         videoAvailable: track.mediaForm === 'video',
@@ -715,9 +731,10 @@ export class CapacitorBridge {
       durationMs: track.durationMs,
       positionMs: startPositionMs,
       state: autoplay ? 'buffering' : 'paused',
-      mediaForm: track.mediaForm ?? 'audio',
-      presentation: track.mediaForm === 'video' ? 'video' : 'audio-only',
-      videoAvailable: track.mediaForm === 'video',
+      localMedia,
+      mediaForm: form ?? track.mediaForm ?? 'audio',
+      presentation: (form ?? track.mediaForm) === 'video' ? 'video' : 'audio-only',
+      videoAvailable: track.videoAvailable || track.mediaForm === 'video',
       track,
     };
     const request: EngineLoadRequest = {
@@ -731,7 +748,7 @@ export class CapacitorBridge {
       volume: this.snapshot.volume,
       muted: this.snapshot.muted,
       playbackRate: this.snapshot.rate,
-      mediaForm: track.mediaForm ?? 'audio',
+      mediaForm: form ?? track.mediaForm ?? 'audio',
       posterUrl: track.artworkUrl ?? null,
     };
     this.onLoadCb?.(request);
@@ -766,6 +783,7 @@ export class CapacitorBridge {
     return {
       ...this.snapshot,
       state: queue.currentEntryId ? 'paused' : 'idle',
+      localMedia: false,
       currentEntryId: queue.currentEntryId,
       positionMs: position.positionMs,
       durationMs: position.durationMs,
@@ -850,6 +868,7 @@ export class CapacitorBridge {
     // Non-queue commands.
     switch (command.type) {
       case 'pause':
+        this.saveEpisodePosition();
         this.onCommandCb?.({ token: this.token, action: 'pause' });
         this.snapshot = { ...this.snapshot, state: this.queue.currentEntryId ? 'paused' : 'idle' };
         this.emitState();
@@ -878,6 +897,12 @@ export class CapacitorBridge {
       case 'setPresentation':
         if (this.nativePlayback) {
           await this.plugin().setPresentation?.({ mode: command.mode });
+        } else if (this.snapshot.track?.mediaKind === 'podcast' && this.queue.currentEntryId) {
+          const form = command.mode === 'video' ? 'video' : 'audio';
+          const episode = this.snapshot.track as import('@statocyst/contracts').PodcastEpisode;
+          if (form !== this.snapshot.mediaForm && (episode.mediaForm === form || episode.alternates?.some(a => a.form === form))) {
+            await this.loadEntry(this.queue.currentEntryId, ['playing', 'buffering'].includes(this.snapshot.state), this.snapshot.positionMs, form);
+          }
         }
         this.snapshot = {
           ...this.snapshot,
@@ -894,6 +919,9 @@ export class CapacitorBridge {
   handleEngineReport(event: EngineEvent): void {
     if (typeof event.token !== 'number' || event.token !== this.token) return;
     switch (event.type) {
+      case 'health':
+        this.bufferSeconds = event.bufferSeconds;
+        break;
       case 'ready':
         if (event.durationMs > 0) this.snapshot = { ...this.snapshot, durationMs: event.durationMs };
         this.emitPosition();
@@ -906,9 +934,11 @@ export class CapacitorBridge {
         break;
       case 'time':
         this.snapshot = { ...this.snapshot, positionMs: event.positionMs, durationMs: event.durationMs || this.snapshot.durationMs };
+        if (Date.now() - this.lastSaved >= 5000) this.saveEpisodePosition();
         this.emitPosition();
         break;
       case 'ended':
+        this.saveEpisodePosition(true);
         void this.handleEnded();
         break;
       case 'error':
@@ -2017,7 +2047,7 @@ export class CapacitorBridge {
         const settings = await this.getSettings();
         const raw = await this.plugin()?.downloadTrack?.({
           trackId,
-          profile: variant ?? profile,
+          profile: variant ?? profile ?? settings.downloadQuality,
           variant: variant ?? profile,
           allowLocalNetwork: settings.podcastAllowLocalNetwork,
         });

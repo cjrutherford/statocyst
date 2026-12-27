@@ -9,7 +9,7 @@ import type {
 import { ArtworkComponent } from '../components/artwork.component';
 import { IconComponent } from '../components/icon.component';
 import { VirtualListDirective } from '../components/virtual-list.directive';
-import { bridge } from '../core/bridge';
+import { bridge, isWebPlatform } from '../core/bridge';
 import { formatDuration } from '../core/format';
 import { DownloadsStore } from '../core/downloads.store';
 import { PodcastPlaybackStore } from '../core/podcast-playback.store';
@@ -235,8 +235,10 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                 >
                   <option value="original">Original</option>
                   <option value="audio-only">Audio only</option>
-                  <option value="video-480p">480p</option>
-                  <option value="video-720p">720p</option>
+                  @if (!web) {
+                    <option value="video-480p">480p</option>
+                    <option value="video-720p">720p</option>
+                  }
                 </select>
               </label>
             </div>
@@ -607,7 +609,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                       id="podcast-search"
                       type="search"
                       autocomplete="off"
-                      placeholder="Search shows, hosts, or topics"
+                      placeholder="Search shows or paste a feed URL"
                       [value]="searchQuery()"
                       (input)="searchQuery.set(value($event))"
                     />
@@ -622,7 +624,7 @@ type PodcastTab = 'subscribed' | 'downloaded' | 'discovery';
                       </button>
                     }
                     <button type="submit" class="btn btn--primary" [disabled]="store.searching()">
-                      {{ store.searching() ? 'Searching…' : 'Search' }}
+                      {{ store.searching() ? 'Searching…' : isFeedUrl() ? 'Subscribe' : 'Search' }}
                     </button>
                   </form>
                   <div class="discovery-hints">
@@ -2740,9 +2742,18 @@ export class PodcastsViewComponent {
       : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  protected readonly web = isWebPlatform();
+  protected readonly isFeedUrl = computed(() => /^https?:\/\//i.test(this.searchQuery().trim()));
+
   protected submitSearch(event: Event): void {
     event.preventDefault();
     this.store.clearCategory();
+    if (this.isFeedUrl()) {
+      void this.store.addFeed(this.searchQuery().trim()).then(added => {
+        if (added) { this.tab.set('subscribed'); this.clearSearch(); }
+      });
+      return;
+    }
     void this.runSearch(this.searchQuery());
   }
 
@@ -2763,7 +2774,10 @@ export class PodcastsViewComponent {
   }
 
   protected subscribeResult(result: PodcastSearchResult): void {
-    void this.store.addFeed(result.feedUrl, { artworkUrl: result.artworkUrl }).then((added) => {
+    void this.store.addFeed(result.feedUrl, {
+      artworkUrl: result.artworkUrl,
+      appleCollectionId: result.source === 'apple' ? result.providerId ?? undefined : undefined,
+    }).then((added) => {
       if (!added) return;
       this.tab.set('subscribed');
       this.hasSearched.set(false);

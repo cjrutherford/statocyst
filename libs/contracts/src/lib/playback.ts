@@ -140,6 +140,8 @@ export interface PlaybackSnapshot {
   rate: number;
   context: PlaybackContext;
   active: boolean;
+  /** The current source resolved to a local file, including an offline pin. */
+  localMedia?: boolean;
   /** Presentation of the current episode; audio for music and audio-only episodes. */
   mediaForm: MediaForm;
   presentation: Presentation;

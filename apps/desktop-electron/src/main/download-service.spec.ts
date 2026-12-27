@@ -362,3 +362,29 @@ describe('DownloadService', () => {
     expect(await db.getDownload(track!.id)).toBeNull();
   });
 });
+
+it('requests and persists a capped Jellyfin offline copy', async () => {
+  const dir = await tempDir();
+  const db = await StatocystDatabase.open({ path: join(dir, 'statocyst.db') });
+  try {
+    const source = await db.upsertSource({ kind: 'jellyfin', label: 'Music', rootPath: 'server' });
+    const { track } = await db.upsertTrack({
+      sourceId: source.id, path: 'item', pathKey: 'jf:item', fileName: 'song.flac', ext: 'flac',
+      title: 'Song', album: 'Record', artist: 'Band', durationMs: 1000, sizeBytes: 200, mtimeMs: 0,
+    });
+    let requested = '';
+    const service = new DownloadService({
+      database: db, downloadsDirectory: join(dir, 'pins'), logger, identity,
+      resolveRemoteTrack: async () => ({ serverUrl: 'https://example.com', token: 'session' }),
+      fetchImpl: async url => {
+        requested = String(url);
+        return new Response('sample', { headers: { 'content-type': 'audio/mpeg' } });
+      },
+    });
+    expect((await service.download(track.id, undefined, 'original', 'saver')).ok).toBe(true);
+    expect(requested).toContain('MaxStreamingBitrate=96000');
+    expect(await service.list()).toMatchObject([{ profile: 'saver', container: 'mp3', verified: true }]);
+  } finally {
+    await db.close();
+  }
+});

@@ -175,9 +175,11 @@ describe('web plugin: catalog and streaming', () => {
     await expect(plugin.syncCatalog({ url: 'https://jf.example.com', serverId: 'srv1' })).rejects.toThrow(/401/);
   });
 
-  it('has no native player or download methods', () => {
+  it('uses browser imports and pins without a native playback or background queue', () => {
     const { plugin } = setup(() => json({}));
-    for (const name of ['setQueue', 'play', 'getPlaybackState', 'addListener', 'enqueueDownloads', 'pickFiles']) {
+    expect(plugin.pickFiles).toBeTypeOf('function');
+    expect(plugin.downloadTrack).toBeTypeOf('function');
+    for (const name of ['setQueue', 'play', 'getPlaybackState', 'addListener', 'enqueueDownloads']) {
       expect((plugin as Record<string, unknown>)[name]).toBeUndefined();
     }
   });
@@ -189,5 +191,58 @@ describe('web preferences', () => {
     expect((await prefs.get({ key: 'theme' })).value).toBeNull();
     await prefs.set({ key: 'theme', value: 'dark' });
     expect((await prefs.get({ key: 'theme' })).value).toBe('dark');
+  });
+});
+
+describe('browser media', () => {
+  it('keeps a verified Jellyfin pin across reloads and removes it with its server', async () => {
+    const ctx = setup(url => url.includes('/Audio/') ? new Response('media', { headers: { 'Content-Type': 'audio/mpeg' } }) :
+      json({ Items: [item('song')], TotalRecordCount: 1 }));
+    const server = { url: 'https://jf.example.com', userId: 'a', token: 'test', serverId: 'home' };
+    await ctx.plugin.saveSession(server);
+    await ctx.plugin.syncCatalog(server);
+    const info = await ctx.plugin.downloadTrack({ trackId: 'jf-song', profile: 'balanced' });
+    expect(info).toMatchObject({ verified: true, profile: 'balanced', sizeBytes: 5 });
+    expect(ctx.fetch.mock.calls.at(-1)?.[0]).toContain('MaxStreamingBitrate=128000');
+    const plugin = createWebPlugin({ ...ctx, origin: 'https://play.example.com' });
+    expect(await plugin.playbackUrl({ trackId: 'jf-song' })).toMatchObject({ local: true });
+    await plugin.removeServerData({ serverId: 'home' });
+    expect((await plugin.listDownloads()).downloads).toEqual([]);
+  });
+
+  it('keeps completed and manually played episodes out of unplayed lists during replay', async () => {
+    const { plugin } = setup(() => json({}));
+    const { feed } = await plugin.savePodcastFeed({
+      feedJson: JSON.stringify({ feedUrl: 'https://example.com/show' }),
+      episodesJson: JSON.stringify([{ guid: 'one', pathKey: 'podcast:one' }]),
+    });
+    const episodeId = feed.id + '/podcast:one';
+    await plugin.podcastProgress(episodeId, 90000, true);
+    await plugin.podcastProgress(episodeId, 5000, false);
+    expect((await plugin.getPodcastEpisode({ episodeId })).episode).toMatchObject({
+      played: true, completed: true, resumePositionMs: 5000, playCount: 1,
+    });
+    await plugin.setPodcastEpisodePlayed({ episodeId, played: false });
+    expect((await plugin.listPodcastFeeds()).feeds[0].unplayedCount).toBe(1);
+    await plugin.setPodcastEpisodePlayed({ episodeId, played: true });
+    await plugin.podcastProgress(episodeId, 7000, false);
+    expect((await plugin.listPodcastFeeds()).feeds[0].unplayedCount).toBe(0);
+  });
+
+  it('limits directory recovery to the selected public show and shields pasted URLs', async () => {
+    const url = 'https://example.com/feed';
+    const ctx = setup(target => {
+      if (target === url) throw new TypeError('CORS');
+      return json({ results: [
+        { kind: 'podcast', collectionId: 99, feedUrl: url, collectionName: 'Science & Nature' },
+        { kind: 'podcast-episode', collectionId: 99, episodeGuid: 'abc', trackName: 'One', episodeUrl: 'https://example.com/media.mp3' },
+      ] });
+    });
+    await expect(ctx.plugin.fetchPodcastText({ url })).rejects.toThrow(/publisher/);
+    expect(ctx.fetch).toHaveBeenCalledTimes(1);
+    await expect(ctx.plugin.fetchPodcastText({ url, appleCollectionId: '42' })).rejects.toThrow(/publisher/);
+    const result = await ctx.plugin.fetchPodcastText({ url, appleCollectionId: '99' });
+    expect(result.body).toContain('Science &amp; Nature');
+    expect(result.body).toContain('https://example.com/media.mp3');
   });
 });

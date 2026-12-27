@@ -8,6 +8,7 @@ export type PodcastDirectorySource = 'apple' | 'fyyd' | 'podcast-index' | 'gpodd
 export interface PodcastFeed {
   id: string;
   feedUrl: string;
+  appleCollectionId?: string;
   siteUrl: string | null;
   title: string;
   author: string | null;
@@ -207,7 +208,7 @@ export interface PodcastBridge {
    */
   addFeed(
     url: string,
-    options?: { artworkUrl?: string | null },
+    options?: { artworkUrl?: string | null; appleCollectionId?: string },
   ): Promise<Result<PodcastFeed>>;
   updateFeed(feedId: string, patch: PodcastFeedPatch): Promise<Result<PodcastFeed>>;
   removeFeed(

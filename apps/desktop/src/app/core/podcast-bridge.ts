@@ -198,7 +198,7 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
     };
   }
 
-  async function loadFeed(url: string): Promise<{
+  async function loadFeed(url: string, appleCollectionId?: string): Promise<{
     parsed: Awaited<ReturnType<typeof parsePodcastFeed>>;
     fetched: { finalUrl: string; etag: string | null; lastModified: string | null };
   }> {
@@ -207,6 +207,7 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
       url,
       allowLocalNetwork,
       allowHtml: true,
+      appleCollectionId,
     });
     if (!fetched?.body) throw new Error('The feed response is empty');
     if (String(fetched.contentType ?? '').toLowerCase() === 'text/html') {
@@ -244,6 +245,7 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
         url: feed.feedUrl,
         allowLocalNetwork,
         allowHtml: false,
+        appleCollectionId: feed.appleCollectionId,
         etag: feed.etag ?? null,
         lastModified: feed.lastModified ?? null,
       });
@@ -338,12 +340,12 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
     listFeeds,
     async addFeed(
       url: string,
-      options: { artworkUrl?: string | null } = {},
+      options: { artworkUrl?: string | null; appleCollectionId?: string } = {},
     ): Promise<Result<PodcastFeed>> {
       const normalized = normalizeFeedUrl(url, { allowLocalNetwork: await allowLocal() });
       if (!normalized) return fail('INVALID_ARGUMENT', 'The feed URL is invalid or blocked');
       try {
-        const loaded = await loadFeed(normalized);
+        const loaded = await loadFeed(normalized, options.appleCollectionId);
         const directoryArtwork = options.artworkUrl ?? null;
         const directoryArtworkPath = await cacheArtwork(directoryArtwork);
         const existing = (await listFeeds()).find((feed) => feed.feedUrl === normalized) ?? null;
@@ -354,6 +356,7 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
           : loaded.parsed.imageUrl;
         const payload = await feedPayload(existing, loaded.parsed, loaded.fetched, artworkPath, {
           imageUrl,
+          appleCollectionId: options.appleCollectionId,
         });
         const feed = await saveFeed(payload, loaded.parsed.episodes);
         emit({ type: 'feeds', feedId: feed.id, reason: 'added' });

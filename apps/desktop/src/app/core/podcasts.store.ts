@@ -301,13 +301,13 @@ export class PodcastsStore {
 
   async addFeed(
     url: string,
-    options: { select?: boolean; artworkUrl?: string | null } = {},
+    options: { select?: boolean; artworkUrl?: string | null; appleCollectionId?: string } = {},
   ): Promise<boolean> {
     const api = bridge().podcast;
     if (!api) return false;
     this.loading.set(true);
     try {
-      const result = await api.addFeed(url, { artworkUrl: options.artworkUrl ?? null });
+      const result = await api.addFeed(url, { artworkUrl: options.artworkUrl ?? null, appleCollectionId: options.appleCollectionId });
       if (!result.ok) {
         this.toasts.failure(result.error);
         return false;

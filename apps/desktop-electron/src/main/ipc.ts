@@ -606,7 +606,7 @@ export function registerIpc(context: IpcContext): void {
     return ok({ path: result.filePath, bytes: Buffer.byteLength(xml) });
   });
 
-  handle(CHANNELS.downloadAdd, async (trackId: unknown, variant: unknown) => {
+  handle(CHANNELS.downloadAdd, async (trackId: unknown, variant: unknown, profile: unknown) => {
     if (typeof trackId !== 'string' || trackId.length === 0) {
       return fail('INVALID_ARGUMENT', 'trackId must be a non-empty string');
     }
@@ -624,6 +624,7 @@ export function registerIpc(context: IpcContext): void {
         }
       },
       selected,
+      profile === 'balanced' || profile === 'saver' || profile === 'original' ? profile : context.settings.get().downloadQuality,
     );
   });
 

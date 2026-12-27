@@ -1,9 +1,7 @@
+import { ShareClient } from '@statocyst/jellyfin-client';
 import type {
-  DownloadQueueSnapshot,
-  DownloadView,
   JellyfinResult,
   JellyfinServerView,
-  Result,
 } from '@statocyst/contracts';
 import { CapacitorBridge } from './capacitor-bridge';
 import {
@@ -12,27 +10,6 @@ import {
   createWebPreferences,
   webServerUrlProblem,
 } from './web-plugin';
-
-const NOT_AVAILABLE = 'This is not available in the web player.';
-
-function emptyQueue(): DownloadQueueSnapshot {
-  return {
-    total: 0,
-    done: 0,
-    failed: 0,
-    pending: 0,
-    finished: true,
-    receivedBytes: 0,
-    totalBytes: null,
-    sizesKnown: true,
-    entries: [],
-  };
-}
-
-const unavailable = (): Result<never> => ({
-  ok: false,
-  error: { code: 'UNSUPPORTED_MEDIA', message: NOT_AVAILABLE },
-});
 
 /** Registers the browser plugin shim where `CapacitorBridge` looks for the native plugins. */
 export function installWebPlugins(): void {
@@ -51,15 +28,32 @@ export function installWebPlugins(): void {
 /**
  * Browser build of the Statocyst bridge. It reuses `CapacitorBridge` (queue, settings, library
  * state and the `<audio>` playback path) on top of a browser implementation of the native
- * plugin, and switches off everything a browser cannot do: relay pairing, local imports,
- * downloads and the Android-only extras. Because the shim has no native player methods
+ * plugin, without native relay pairing or Android Auto. Because the shim has no native player methods
  * (`setQueue`, `play`, ...), `CapacitorBridge` never enters native playback mode.
  */
 export class WebBridge extends CapacitorBridge {
+  private readonly shares = new ShareClient({
+    status: () => ({ paired: false, hosts: [], relayHost: null, deviceId: null, deviceName: null,
+      pluginSpkiSha256: null, pairedAt: null, certNotAfter: null }),
+    fetch: window.fetch.bind(window),
+    directFetch: (url, init) => window.fetch(url, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer' }),
+    resolveServer: async serverId => {
+      const plugin = window.Capacitor?.Plugins?.['Statocyst'] as ReturnType<typeof createWebPlugin>;
+      const session = await plugin.getSession({ serverId }).catch(() => null);
+      return session?.url.startsWith('https://') ? { serverUrl: session.url, token: session.token } : null;
+    },
+  });
+  readonly directShares = {
+    directShareInfo: this.shares.directShareInfo.bind(this.shares),
+    createShare: this.shares.createShare.bind(this.shares),
+    listShares: this.shares.listShares.bind(this.shares),
+    deleteShare: this.shares.deleteShare.bind(this.shares),
+  };
+
   constructor() {
     installWebPlugins();
     super();
-    // Android Auto, song radio (the local scorer is used instead) and external artwork.
+    // Browser radio and artwork use the shared client implementations.
     for (const name of ['radio', 'getBrowseAccess', 'setBrowseAllowed', 'getExternalArtwork', 'setExternalArtwork']) {
       Object.defineProperty(this, name, { value: undefined, configurable: true });
     }
@@ -75,29 +69,35 @@ export class WebBridge extends CapacitorBridge {
       },
     } as typeof this.jellyfin;
 
-    this.downloads = {
-      ...this.downloads,
-      supported: false as unknown as true,
-      enqueue: async () => emptyQueue(),
-      cancelQueue: async () => emptyQueue(),
-      retryFailed: async () => emptyQueue(),
-      dismissQueue: async () => emptyQueue(),
-      queue: async () => emptyQueue(),
-      download: async () => unavailable(),
-      list: async (): Promise<DownloadView[]> => [],
-    } as typeof this.downloads;
-
-    this.library = {
-      ...this.library,
-      pickFiles: async () => this.library.importDemoLibrary(),
-      pickFolder: async () => this.library.importDemoLibrary(),
-      importPaths: async () => this.library.importDemoLibrary(),
-    };
+    // Use the shared sequential batch runner while the browser tab is open.
+    for (const name of ['enqueue', 'cancelQueue', 'retryFailed', 'dismissQueue', 'queue', 'onQueue']) {
+      Object.defineProperty(this.downloads, name, { value: undefined });
+    }
 
     this.app = {
       ...this.app,
       openDataFolder: async () => {},
-      exportSupportBundle: async () => unavailable(),
+      exportSupportBundle: async () => {
+        try {
+          const report = {
+            generatedAt: new Date().toISOString(),
+            platform: 'web',
+            online: navigator.onLine,
+            offlineReady: !!navigator.serviceWorker?.controller,
+            library: await this.library.stats(),
+            downloads: await this.downloads.stats(),
+          };
+          const file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(file);
+          link.download = 'statocyst-diagnostics.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          return { ok: true as const, value: { path: link.download, bytes: file.size } };
+        } catch {
+          return { ok: false as const, error: { code: 'INTERNAL_ERROR' as const, message: 'Could not export browser diagnostics.' } };
+        }
+      },
       quit: () => {},
     } as typeof this.app;
   }

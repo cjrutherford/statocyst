@@ -19,7 +19,7 @@ import { DeepLinkService } from './core/deep-link.service';
 import { OtAuthService } from './core/ot-auth.service';
 import { ServerSyncService } from './core/server-sync.service';
 import { cancelPendingForRepeatedDestination, isCurrentNavigation } from './core/back-navigation';
-import { bridge, bridgeAvailable, isNativePlatform, isWebPlatform } from './core/bridge';
+import { bridge, bridgeAvailable, isNativePlatform } from './core/bridge';
 import { CarSnapshotStore } from './core/car-snapshot.store';
 import { LibraryStore } from './core/library.store';
 import { ListeningHistoryStore } from './core/listening-history.store';
@@ -102,7 +102,7 @@ function jumpTo(scroller: HTMLElement, top: number): void {
       </main>
     } @else {
 
-      @if (!online() && !isWeb) {
+      @if (!online()) {
         <button type="button" class="offline-chip" (click)="navigate('offline')" aria-live="polite">
           <sc-icon name="offline" />
           <span>Offline — downloaded music only</span>
@@ -761,8 +761,7 @@ export class AppComponent {
     this.library.tracks().filter((track) => isOnDeviceTrack(track) || this.downloads.isDownloaded()(track.id)).length,
   );
 
-  protected readonly isWeb = isWebPlatform();
-  private readonly allNav: NavItem[] = [
+  protected readonly nav: NavItem[] = [
     { id: 'library', label: 'Library', icon: 'library' },
     { id: 'playlists', label: 'Playlists', icon: 'sparkles' },
     { id: 'podcasts', label: 'Podcasts', icon: 'podcast' },
@@ -770,10 +769,6 @@ export class AppComponent {
     { id: 'offline', label: 'Offline', icon: 'offline' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
-  /** The web player has no downloads or local files, and no podcast host, so those views are hidden. */
-  protected readonly nav: NavItem[] = this.isWeb
-    ? this.allNav.filter((item) => item.id !== 'offline' && item.id !== 'podcasts')
-    : this.allNav;
   private navigationGeneration = 0;
 
   constructor() {
