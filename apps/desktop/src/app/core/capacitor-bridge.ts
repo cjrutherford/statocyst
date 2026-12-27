@@ -2049,6 +2049,7 @@ export class CapacitorBridge {
           trackId,
           profile: variant ?? profile ?? settings.downloadQuality,
           variant: variant ?? profile,
+          quotaBytes: settings.downloadQuotaBytes,
           allowLocalNetwork: settings.podcastAllowLocalNetwork,
         });
         return {

@@ -35,7 +35,7 @@ interface Harness {
   events: Array<{ channel: string; payload: unknown }>;
 }
 
-async function setup(): Promise<Harness> {
+async function setup(pin?: 'video' | 'audio'): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'statocyst-playback-'));
   directories.push(directory);
   const db = await StatocystDatabase.open({ path: join(directory, 'statocyst.db') });
@@ -100,6 +100,7 @@ async function setup(): Promise<Harness> {
     update: async (patch: Record<string, unknown>) => ({ ...DEFAULT_SETTINGS, ...patch }),
   } as unknown as SettingsService;
   const service = new PlaybackService({
+    savedForm: async () => pin ?? null,
     database: db,
     settings,
     logger,
@@ -140,6 +141,13 @@ function engine(harness: Harness) {
 }
 
 describe('two-context playback', () => {
+  it('uses the downloaded video format for an audio-first episode', async () => {
+    const h = await setup('video');
+    await h.service.command({ type: 'play', trackId: h.episodeOneMediaId }, 'podcast');
+    expect(h.service.getSnapshot('podcast')).toMatchObject({ localMedia: true, presentation: 'video', mediaForm: 'video' });
+    expect(h.loads.at(-1)?.url).toContain('form=video');
+  });
+
   it('switches context, preserves both queues and restores podcast resume', async () => {
     const first = await setup();
     const musicPlay = await first.service.command({ type: 'play', trackId: first.musicId }, 'music');

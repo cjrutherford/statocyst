@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import type { EngineCommand, EngineEvent, EngineLoadRequest } from '@statocyst/contracts';
-import { bridge } from './bridge';
+import { bridge, isNativePlatform } from './bridge';
+import { installMediaSession } from './media-session';
 
 /**
  * Renderer-side transport. It owns exactly one active media element: `<audio>`
@@ -28,6 +29,7 @@ export class AudioEngineService {
   start(): void {
     if (this.started) return;
     this.started = true;
+    if (!isNativePlatform() && navigator.mediaSession) installMediaSession(bridge().playback, navigator.mediaSession);
     this.audio.preload = 'auto';
     this.audio.volume = 0.85;
     this.video.preload = 'auto';

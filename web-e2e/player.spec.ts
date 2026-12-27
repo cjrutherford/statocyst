@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 
@@ -41,7 +42,14 @@ test('imports music, subscribes, pins and plays an episode after an offline relo
   await expect(page.getByRole('heading', { name: 'Sample show' })).toBeVisible();
   await page.getByRole('button', { name: 'Download episode' }).first().click();
   await expect(page.getByRole('button', { name: 'Remove download' }).first()).toBeVisible();
+  // Activation precedes prefetch. Wait for the shell before simulating disconnection.
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await expect.poll(() => page.evaluate(async () => {
+    const manifest = await (await fetch('/ngsw.json')).json();
+    const urls: string[] = manifest.assetGroups[0].urls;
+    const stored = await Promise.all(urls.map(url => caches.match(url, { ignoreVary: true })));
+    return stored.every(Boolean);
+  }), { timeout: 20000 }).toBe(true);
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('tr.track-row')).toContainText('Sonar Bloom');
@@ -72,4 +80,78 @@ test('rolling cache observes a direct audio stream and clears it independently',
   await expect.poll(entries).toBe(1);
   await page.evaluate(() => (window as any).statocyst.cache.clear());
   expect(await entries()).toBe(0);
+});
+
+test('a busy MusicBrainz lookup leaves Apple search and cover selection available', async ({ page, context }) => {
+  let appleRequests = 0;
+  const headers = { 'access-control-allow-origin': '*' };
+  await context.route('https://musicbrainz.org/**', route => route.fulfill({ status: 503, headers }));
+  await context.route('https://itunes.apple.com/**', route => {
+    appleRequests++;
+    return route.fulfill({ headers, json: { results: [{
+      collectionId: 101, collectionName: 'Test edition', artistName: 'Sample artist',
+      artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/test/100x100bb.jpg',
+    }] } });
+  });
+  await context.route('https://is1-ssl.mzstatic.com/**', route => route.fulfill({
+    path: resolve(__dirname, '../apps/desktop/public/branding/statocyst-symbol.png'), contentType: 'image/png', headers,
+  }));
+  await page.goto('/');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose files' }).click();
+  await (await chooser).setFiles(audio);
+  await page.getByRole('tab', { name: /Albums/ }).click();
+  await page.getByRole('button', { name: 'Manage artwork' }).click();
+  await page.locator('.album-card').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Year').fill('');
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('MusicBrainz is busy');
+  expect(appleRequests).toBe(0);
+  await dialog.getByRole('button', { name: 'Search Apple' }).click();
+  await dialog.getByText('Test edition').click();
+  await dialog.getByRole('button', { name: 'Apply to album' }).click();
+  await expect(dialog).toBeHidden();
+  await page.locator('.album-card').first().click();
+  await expect(dialog.locator('header')).toContainText('Apple');
+});
+
+test('subscribes via Apple link and resumes a 480p queue after reload', async ({ page, context }, testInfo) => {
+  const video = testInfo.outputPath('source.webm');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=blue:s=960x540:r=10',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '1', '-c:v', 'libvpx', '-c:a', 'libopus', video]);
+  const headers = { 'access-control-allow-origin': '*' };
+  await context.route('https://itunes.apple.com/lookup*', route => route.fulfill({ headers, json: {
+    results: [{ collectionId: 1234, kind: 'podcast', feedUrl: 'https://publisher.example/rss' }],
+  } }));
+  let attempts = 0;
+  await context.route('https://publisher.example/**', route => {
+    if (route.request().url().endsWith('video.mp4')) {
+      if (++attempts === 1) return route.fulfill({ headers, status: 503 });
+      return route.fulfill({ headers, path: video, contentType: 'video/webm' });
+    }
+    return route.fulfill({ headers, body: feed, contentType: 'application/rss+xml' });
+  });
+  await page.goto('/');
+  await page.locator('.nav__item').filter({ hasText: 'Podcasts' }).click();
+  await page.getByRole('button', { name: 'Discover', exact: true }).click();
+  await page.locator('#podcast-search').fill('https://podcasts.apple.com/us/podcast/show/id1234');
+  await page.locator('#podcast-search').press('Enter');
+  await page.getByLabel('Download format for pinned episodes').selectOption('video-480p');
+  await page.getByRole('button', { name: 'Download episode' }).first().click();
+  await expect.poll(() => attempts).toBe(1);
+  await page.reload();
+  await expect.poll(() => page.evaluate(async () => (await (window as any).statocyst.downloads.list())[0]?.variant),
+    { timeout: 15000 }).toBe('video-480p');
+  expect(attempts).toBe(2);
+  const height = await page.evaluate(async () => {
+    const api = (window as any).statocyst;
+    const [{ trackId }] = await api.downloads.list();
+    const { url } = await (window as any).Capacitor.Plugins.Statocyst.localMedia(trackId);
+    const video = document.createElement('video');
+    video.src = url;
+    await new Promise((resolve, reject) => { video.onloadedmetadata = resolve; video.onerror = reject; });
+    return video.videoHeight;
+  });
+  expect(height).toBe(480);
 });

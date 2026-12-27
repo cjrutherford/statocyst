@@ -11,6 +11,7 @@ import {
   buildAudioStreamUrl,
   discover,
   initiateQuickConnect,
+  instantMix,
   listAudioItems,
   normalizeBaseUrl,
   quickConnectStatus,
@@ -229,6 +230,10 @@ export function createWebPlugin(deps: WebPluginDeps) {
     ...media,
     ...cache,
     // ---- discovery and sign-in -------------------------------------------------
+    async instantMix(serverId: string, itemId: string) {
+      const session = readSessions()[serverId];
+      return session ? instantMix(session, itemId, identity(), deps.fetch) : [];
+    },
     async discoverServer({ url }: { url: string }) {
       const base = requireHttps(url);
       return guard(async () => {
@@ -370,18 +375,30 @@ export function createWebPlugin(deps: WebPluginDeps) {
         missing: 0,
       };
     },
-    async downloadTrack({ trackId, variant, profile }: { trackId: string; variant?: PodcastDownloadVariant; profile?: DownloadProfile }) {
-      const podcast = trackId.includes('/podcast:');
-      const episode = podcast ? (await podcasts.getPodcastEpisode({ episodeId: trackId })).episode : undefined;
-      const chosen = podcast && (variant === 'audio-only' || variant === 'video-480p' || variant === 'video-720p') ? variant : 'original';
-      const quality = !podcast && (profile === 'balanced' || profile === 'saver') ? profile : 'original';
-      const form = chosen === 'audio-only' ? 'audio' : chosen.startsWith('video-') ? 'video' : episode?.mediaForm ?? 'audio';
-      if (episode && form !== episode.mediaForm && !episode.alternates.some(a => a.form === form)) {
-        throw new Error('The publisher does not offer this format.');
-      }
-      const url = episode ? await podcasts.podcastUrl(trackId, form) : (await this.remoteUrl(trackId, quality)).url;
-      if (!url) throw new Error('This track is unavailable.');
-      return media.pin(trackId, url, chosen, form, quality);
+    async downloadTrack({ trackId, variant, profile, quotaBytes }: {
+      quotaBytes?: number; trackId: string; variant?: PodcastDownloadVariant; profile?: DownloadProfile;
+    }, settings?: () => Promise<Pick<import('@statocyst/contracts').Settings, 'downloadQuality' | 'downloadQuotaBytes'>>) {
+      return media.withDownload(trackId, async controller => {
+        if (settings) {
+          const preferences = await settings();
+          controller.signal.throwIfAborted();
+          profile ??= preferences.downloadQuality;
+          quotaBytes ??= preferences.downloadQuotaBytes;
+        }
+        const podcast = trackId.includes('/podcast:');
+        const episode = podcast ? (await podcasts.getPodcastEpisode({ episodeId: trackId })).episode : undefined;
+        controller.signal.throwIfAborted();
+        const chosen = podcast && (variant === 'audio-only' || variant === 'video-480p' || variant === 'video-720p') ? variant : 'original';
+        const quality = !podcast && (profile === 'balanced' || profile === 'saver') ? profile : 'original';
+        const form = chosen === 'audio-only' ? 'audio' : chosen.startsWith('video-') ? 'video' : episode?.mediaForm ?? 'audio';
+        if (episode && form === 'video' && form !== episode.mediaForm && !episode.alternates.some(a => a.form === form)) {
+          throw new Error('The publisher does not offer this format.');
+        }
+        const url = episode ? await podcasts.podcastUrl(trackId, form) : (await this.remoteUrl(trackId, quality)).url;
+        controller.signal.throwIfAborted();
+        if (!url) throw new Error('This track is unavailable.');
+        return media.pin(trackId, url, chosen, form, quality, quotaBytes, controller);
+      });
     },
 
     // ---- playback -----------------------------------------------------------------

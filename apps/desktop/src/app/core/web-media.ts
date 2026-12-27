@@ -23,6 +23,16 @@ async function digest(blob: Blob) {
 }
 
 export function webMedia({ catalog, fetch }: WebPluginDeps) {
+  const controllers = new Map<string, AbortController>();
+  async function withDownload<T>(trackId: string, work: (controller: AbortController) => Promise<T>) {
+    if (controllers.has(trackId)) throw new Error('Download already in progress.');
+    const controller = new AbortController();
+    controllers.set(trackId, controller);
+    try { return await work(controller); }
+    finally { controllers.delete(trackId); }
+  }
+
+  let report: ((data: import('@statocyst/contracts').DownloadProgress) => void) | undefined;
   const urls = new Map<string, string>();
   function objectUrl(key: string, file: Blob) {
     if (!urls.has(key)) urls.set(key, URL.createObjectURL(file));
@@ -78,6 +88,11 @@ export function webMedia({ catalog, fetch }: WebPluginDeps) {
     return { downloads };
   }
   return {
+    withDownload,
+    addListener(name: string, callback: typeof report) {
+      if (name === 'downloadProgress') report = callback;
+    },
+    cancelDownload(trackId: string) { controllers.get(trackId)?.abort(); },
     pickFiles: () => importFiles(false),
     pickFolder: () => importFiles(true),
     async localTracks() {
@@ -104,23 +119,72 @@ export function webMedia({ catalog, fetch }: WebPluginDeps) {
       return { count: downloads.length, totalBytes: downloads.reduce((sum, item) => sum + item.sizeBytes, 0) };
     },
     removeDownload: ({ trackId }: { trackId: string }) => remove('pin:' + trackId),
-    async pin(trackId: string, url: string, variant: PodcastDownloadVariant, form: 'audio' | 'video', profile: DownloadProfile) {
-      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
-      if (!response.ok || /^(text\/|application\/json)/i.test(response.headers.get('content-type') ?? '')) {
-        throw new Error('Could not download this media file.');
-      }
-      const file = await response.blob();
-      if (!file.size) throw new Error('Download was empty.');
-      const info: DownloadView = {
-        trackId, localPath: 'pin:' + trackId, sizeBytes: file.size, container: file.type,
-        sha256: await digest(file), verified: true, createdAt: new Date().toISOString(),
-        mediaForm: form, variant, profile,
-      };
-      await catalog.set(info.localPath, { info, file });
-      const old = urls.get(info.localPath);
-      if (old) URL.revokeObjectURL(old);
-      urls.delete(info.localPath);
-      return info;
+    async pin(trackId: string, url: string, variant: PodcastDownloadVariant, form: 'audio' | 'video', profile: DownloadProfile, quotaBytes = 0,
+      controller?: AbortController): Promise<DownloadView> {
+      if (!controller) return withDownload(trackId, active => this.pin(trackId, url, variant, form, profile, quotaBytes, active));
+      controller.signal.throwIfAborted();
+      const { downloads } = await listDownloads();
+      controller.signal.throwIfAborted();
+      const used = downloads.reduce((sum, d) => sum + (d.trackId === trackId ? 0 : d.sizeBytes), 0);
+      const storage = await globalThis.navigator?.storage?.estimate?.().catch(() => undefined);
+      controller.signal.throwIfAborted();
+      const free = storage?.quota ? storage.quota - (storage.usage ?? 0) : Infinity;
+      const remaining = (quotaBytes || Math.min(10 * 1024 ** 3, (free + used) / 4)) - used;
+      if (remaining <= 0) throw new Error('Offline limit reached. Remove downloads or raise the limit in Settings.');
+      const abortStall = () => controller.abort(new Error('Download stalled'));
+      let stall = setTimeout(abortStall, 45000);
+      try {
+        const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal });
+        if (!response.ok || /^(text\/|application\/json)/i.test(response.headers.get('content-type') ?? '')) {
+          throw new Error('Could not download this media file.');
+        }
+        const totalBytes = Number(response.headers.get('content-length')) || null;
+        const converting = variant !== 'original';
+        if (!converting && totalBytes && totalBytes > remaining) {
+          await response.body?.cancel();
+          throw new Error('This file exceeds the offline limit.');
+        }
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error('Download was empty.');
+        const chunks: Blob[] = [];
+        let receivedBytes = 0;
+        let last = 0;
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          clearTimeout(stall);
+          stall = setTimeout(abortStall, 45000);
+          receivedBytes += part.value.byteLength;
+          if (!converting && receivedBytes > remaining) {
+            await reader.cancel();
+            throw new Error('This file exceeds the offline limit.');
+          }
+          chunks.push(new Blob([new Uint8Array(part.value)]));
+          if (Date.now() - last > 250) {
+            last = Date.now();
+            report?.({ trackId, receivedBytes, totalBytes, done: false, error: null });
+          }
+        }
+        clearTimeout(stall);
+        let file = new Blob(chunks, { type: response.headers.get('content-type') ?? '' });
+        if (converting) {
+          const { convertEpisode } = await import('./web-conversion');
+          file = await convertEpisode(file, variant, controller.signal);
+        }
+        if (file.size > remaining) throw new Error('This file exceeds the offline limit.');
+        if (!file.size) throw new Error('Download was empty.');
+        const info: DownloadView = {
+          trackId, localPath: 'pin:' + trackId, sizeBytes: file.size, container: file.type,
+          sha256: await digest(file), verified: true, createdAt: new Date().toISOString(),
+          mediaForm: form, variant, profile,
+        };
+        controller.signal.throwIfAborted();
+        await catalog.set(info.localPath, { info, file });
+        const old = urls.get(info.localPath);
+        if (old) URL.revokeObjectURL(old);
+        urls.delete(info.localPath);
+        return info;
+      } finally { clearTimeout(stall); }
     },
   };
 }

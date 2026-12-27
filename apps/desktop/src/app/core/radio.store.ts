@@ -31,6 +31,17 @@ export class RadioStore {
     const isFavorite = this.favorites.isFavorite();
     const favorites = new Set(this.library.tracks().filter((t) => isFavorite(t.id)).map((t) => t.id));
     const similar = buildRadio(seed, this.library.tracks(), favorites);
+    if (seed.jellyfinServerId && seed.jellyfinItemId && bridgeAvailable()) {
+      try {
+        const ids = await bridge().jellyfin.instantMix?.(seed.jellyfinServerId, seed.jellyfinItemId);
+        if (ids?.length) {
+          const local = new Map(this.library.tracks().filter(t => !t.missing && t.jellyfinServerId === seed.jellyfinServerId)
+            .map(t => [t.jellyfinItemId, t.id]));
+          const remote = ids.flatMap(id => local.get(id) ?? []);
+          return [...new Set([seed.id, ...remote, ...similar])].slice(0, 51);
+        }
+      } catch { /* The local mix also works offline and on servers without Instant Mix. */ }
+    }
     return [seed.id, ...similar];
   }
 

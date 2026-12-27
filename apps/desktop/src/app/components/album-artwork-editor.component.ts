@@ -1,7 +1,7 @@
 import { AfterViewInit, Component, ElementRef, inject, input, OnDestroy, output, signal, viewChild } from '@angular/core';
 import { albumKey, type AlbumCover, type Track } from '@statocyst/contracts';
 import { AlbumArtworkStore } from '../core/album-artwork.store';
-import { coverUrl, downloadCover, onlineAllowed, prepareCover, searchReleases, type Release } from '../core/album-search';
+import { coverUrl, downloadCover, onlineAllowed, prepareCover, searchApple, searchReleases, type ArtworkResult } from '../core/album-search';
 import { ArtworkComponent } from './artwork.component';
 
 @Component({
@@ -16,7 +16,7 @@ import { ArtworkComponent } from './artwork.component';
           <h2 id="edit-art-title">Edit artwork</h2>
           <strong>{{ track().album }}</strong> · {{ track().albumArtist || track().artist }}
           <p>{{ track().sourceLabel }} · {{ count() }} tracks ·
-            {{ saved()?.provider === 'local' ? 'Local image' : saved() ? 'Cover Art Archive' : current() ? 'Automatic' : 'No cover' }}</p>
+            {{ saved()?.provider === 'local' ? 'Local image' : saved()?.provider === 'apple' ? 'Apple' : saved() ? 'Cover Art Archive' : current() ? 'Automatic' : 'No cover' }}</p>
         </div>
       </header>
       @if (store.automatic.status(track()); as status) {
@@ -36,8 +36,10 @@ import { ArtworkComponent } from './artwork.component';
           <label>Album<input #album required [value]="track().album" /></label>
           <label>Year<input #year pattern="[0-9]{4}" inputmode="numeric" [value]="track().year || ''" /></label>
           <button class="btn" [disabled]="busy()">Search</button>
+          <button type="button" class="btn btn--quiet" [disabled]="busy()"
+            (click)="artist.form?.reportValidity() && search(artist.value, album.value, year.value, true)">Search Apple</button>
         </form>
-        <p>Search sends these fields to MusicBrainz and loads previews from Cover Art Archive.</p>
+        <p>Search uses MusicBrainz and Cover Art Archive. Search Apple sends the artist and album to Apple and filters by year here.</p>
       } @else {
         <p>Online search is unavailable. Check the online artwork preference in Settings.</p>
       }
@@ -56,7 +58,7 @@ import { ArtworkComponent } from './artwork.component';
       <div class="matches">
         @for (release of results(); track release.id) {
           <button [disabled]="busy()" [attr.aria-pressed]="choice?.releaseId === release.id" (click)="select(release)">
-            <img #thumb loading="lazy" [src]="coverUrl(release.id, 250)" alt="" referrerpolicy="no-referrer"
+            <img #thumb loading="lazy" [src]="release.appleImage || coverUrl(release.id, 250)" alt="" referrerpolicy="no-referrer"
               (error)="thumb.hidden = true" />
             @if (thumb.hidden) { <span class="missing">No preview · Try download</span> }
             <strong>{{ release.title }}</strong>
@@ -110,7 +112,7 @@ export class AlbumArtworkEditorComponent implements AfterViewInit, OnDestroy {
   readonly online = signal(false);
   readonly busy = signal('');
   readonly error = signal('');
-  readonly results = signal<Release[]>([]);
+  readonly results = signal<ArtworkResult[]>([]);
   readonly zoom = signal(false);
   readonly preview = signal('');
   readonly coverUrl = coverUrl;
@@ -153,11 +155,13 @@ export class AlbumArtworkEditorComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  search(artist: string, album: string, year: string) {
+  search(artist: string, album: string, year: string, apple = false) {
     return this.run('Searching releases…', async () => {
       this.clearPreview();
       this.results.set([]);
-      const rows = await searchReleases(artist, album, year, this.controller.signal);
+      const rows = apple
+        ? await searchApple(artist, album, year, this.controller.signal)
+        : (await searchReleases(artist, album, year, this.controller.signal)).map(row => ({ ...row, appleImage: undefined }));
       this.results.set(rows);
       if (!rows.length) this.error.set('No releases found. Try removing the year or editing the title.');
     });
@@ -170,10 +174,10 @@ export class AlbumArtworkEditorComponent implements AfterViewInit, OnDestroy {
     if (file) void this.run('Reading image…', () => this.prepare(file));
   }
 
-  select(release: Release) {
+  select(release: ArtworkResult) {
     return this.run('Downloading cover…', async () => {
       this.clearPreview();
-      await this.prepare(await downloadCover(release.id, this.controller.signal), release.id);
+      await this.prepare(await downloadCover(release.id, this.controller.signal, release.appleImage), release.id);
     });
   }
 
@@ -182,7 +186,7 @@ export class AlbumArtworkEditorComponent implements AfterViewInit, OnDestroy {
     const data = await prepareCover(image);
     if (this.controller.signal.aborted) return;
     this.choice = { ...data, key: albumKey(this.track()), updatedAt: Date.now(), releaseId,
-      provider: releaseId ? 'cover-art-archive' : 'local' };
+      provider: releaseId?.startsWith('apple:') ? 'apple' : releaseId ? 'cover-art-archive' : 'local' };
     this.preview.set(URL.createObjectURL(image));
     this.dialog().nativeElement.scrollTop = 0;
   }

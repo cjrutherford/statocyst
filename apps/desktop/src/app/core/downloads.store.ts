@@ -7,7 +7,8 @@ import type {
   DownloadProfile,
   PodcastDownloadVariant,
 } from '@statocyst/contracts';
-import { bridge, bridgeAvailable } from './bridge';
+import { downloadQueue } from './download-queue';
+import { bridge, bridgeAvailable, isNativePlatform } from './bridge';
 import { LibraryStore } from './library.store';
 import { ToastStore } from './toast.store';
 
@@ -39,8 +40,8 @@ export interface DownloadStatus {
  *
  * On Android the work happens in a native queue (foreground service) that
  * survives the screen turning off and retries/resumes on network drops; this
- * store only mirrors its snapshot. Elsewhere it falls back to one download at a
- * time through the bridge.
+ * store only mirrors its snapshot. Web and Electron persist one shared queue per profile.
+ * Older native bridges use the sequential runner.
  */
 @Injectable({ providedIn: 'root' })
 export class DownloadsStore {
@@ -65,7 +66,9 @@ export class DownloadsStore {
 
   /** Whether this runtime can keep protected downloads at all. */
   readonly supported = bridgeAvailable() ? bridge().downloads.supported !== false : false;
-  private readonly hasQueue = bridgeAvailable() && typeof bridge().downloads.enqueue === 'function';
+  private readonly queueApi = bridgeAvailable() && !bridge().downloads.enqueue && !isNativePlatform()
+    ? downloadQueue(bridge()) : bridgeAvailable() ? bridge().downloads : undefined;
+  private readonly hasQueue = !!this.queueApi?.enqueue;
 
   readonly isDownloaded = computed(() => {
     const ids = this.downloadedIds();
@@ -223,7 +226,7 @@ export class DownloadsStore {
     if (this.hasQueue) {
       try {
         // Pick up work that kept running (or finished) while the UI was gone, without re-announcing it.
-        const snapshot = await bridge().downloads.queue!();
+        const snapshot = await this.queueApi!.queue!();
         this.announced = snapshot.finished || snapshot.total === 0;
         this.applyQueue(snapshot, false);
       } catch {
@@ -261,7 +264,7 @@ export class DownloadsStore {
     } = {},
   ): Promise<boolean> {
     if (this.hasQueue) {
-      await this.enqueue([trackId], title ? () => title : undefined, options.profile);
+      await this.enqueue([trackId], title ? () => title : undefined, options.profile, options.variant);
       return true;
     }
     this.progress.set({ trackId, receivedBytes: 0, totalBytes: null, done: false, error: null });
@@ -319,6 +322,7 @@ export class DownloadsStore {
     trackIds: string[],
     titleFor?: (id: string) => string,
     profile?: DownloadProfile,
+    variant?: PodcastDownloadVariant,
   ): Promise<void> {
     this.ensureQueueSubscription();
     for (const id of trackIds) {
@@ -327,7 +331,7 @@ export class DownloadsStore {
     }
     this.announced = false;
     try {
-      this.applyQueue(await bridge().downloads.enqueue!(trackIds, profile), false);
+      this.applyQueue(await this.queueApi!.enqueue!(trackIds, profile, variant), false);
     } catch (error) {
       this.announced = true;
       this.toasts.error(
@@ -340,7 +344,7 @@ export class DownloadsStore {
   private async queueCall(call: (d: ReturnType<typeof bridge>['downloads']) => Promise<DownloadQueueSnapshot>): Promise<void> {
     if (!this.hasQueue) return;
     try {
-      this.applyQueue(await call(bridge().downloads), false);
+      this.applyQueue(await call(this.queueApi!), false);
     } catch (error) {
       this.toasts.error('Download action failed', String(error));
     }
@@ -375,7 +379,7 @@ export class DownloadsStore {
 
   private ensureQueueSubscription(): void {
     if (this.queueUnsubscribe || !this.hasQueue) return;
-    this.queueUnsubscribe = bridge().downloads.onQueue?.((snapshot) => this.applyQueue(snapshot, true)) ?? null;
+    this.queueUnsubscribe = this.queueApi!.onQueue?.((snapshot) => this.applyQueue(snapshot, true)) ?? null;
   }
 
   private ensureProgressSubscription(): void {

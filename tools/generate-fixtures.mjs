@@ -204,7 +204,7 @@ async function main() {
     return;
   }
   await rm(fixtureDir, { recursive: true, force: true });
-  await rm(demoDir, { recursive: true, force: true });
+  // Replace generated files individually. The demo directory also contains tracked lyric sidecars.
   await mkdir(fixtureDir, { recursive: true });
   await mkdir(demoDir, { recursive: true });
   await createCover();

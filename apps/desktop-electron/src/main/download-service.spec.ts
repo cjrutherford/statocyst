@@ -388,3 +388,14 @@ it('requests and persists a capped Jellyfin offline copy', async () => {
     await db.close();
   }
 });
+
+it('rejects an oversized replacement without destroying an existing offline copy', async () => {
+  const { service, db, track } = await makeService();
+  try {
+    expect((await service.download(track!.id)).ok).toBe(true);
+    const before = await service.getVerifiedDownload(track!.id);
+    const result = await service.download(track!.id, undefined, 'original', 'original', 1);
+    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('Offline limit') } });
+    expect(await service.getVerifiedDownload(track!.id)).toEqual(before);
+  } finally { await db.close(); }
+});

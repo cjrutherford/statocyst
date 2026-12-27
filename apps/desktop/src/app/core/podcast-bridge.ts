@@ -116,6 +116,8 @@ export function createCapacitorPodcastBridge(options: NativePodcastOptions): Pod
 
   /** Podlove chapters live in the feed itself, which native storage does not keep; re-read the feed. */
   async function inlineChapters(episode: PodcastEpisode): Promise<PodcastChapter[]> {
+    const stored = (episode as PodcastEpisode & { inlineChapters?: PodcastChapter[] }).inlineChapters;
+    if (stored?.length) return stored;
     const feed = (await listFeeds()).find((item) => item.id === episode.feedId);
     if (!feed) return [];
     const allowLocalNetwork = await allowLocal();

@@ -307,6 +307,20 @@ export class PodcastsStore {
     if (!api) return false;
     this.loading.set(true);
     try {
+      // Resolve only an explicit Apple Podcasts link. Never disclose an arbitrary feed URL.
+      if (/^https:\/\/podcasts\.apple\.com\//i.test(url)) {
+        const id = new URL(url).pathname.match(/\/id(\d+)\/?$/)?.[1];
+        if (!id) throw new Error('Paste the Apple Podcasts show link, including its show ID.');
+        const response = await fetch('https://itunes.apple.com/lookup?entity=podcast&id=' + id, {
+          credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000),
+        });
+        if (!response.ok) throw new Error('Apple Podcasts could not look up this show.');
+        const payload = await response.json() as { results: { collectionId: number; feedUrl?: string; artworkUrl600?: string; kind: string }[] };
+        const show = payload.results.find(row => row.kind === 'podcast' && String(row.collectionId) === id);
+        if (!show?.feedUrl) throw new Error('No public feed was found for this Apple Podcasts show.');
+        url = show.feedUrl;
+        options = { ...options, appleCollectionId: id, artworkUrl: show.artworkUrl600 };
+      }
       const result = await api.addFeed(url, { artworkUrl: options.artworkUrl ?? null, appleCollectionId: options.appleCollectionId });
       if (!result.ok) {
         this.toasts.failure(result.error);

@@ -43,6 +43,7 @@ export const CHANNELS = {
   jellyfinQuickConnectPoll: 'jellyfin:quick-connect-poll',
   jellyfinQuickConnectLogin: 'jellyfin:quick-connect-login',
   jellyfinEncryptionAvailable: 'jellyfin:encryption-available',
+  jellyfinInstantMix: 'jellyfin:instant-mix',
   jellyfinExportSession: 'jellyfin:export-session',
   jellyfinImportSession: 'jellyfin:import-session',
 
@@ -78,6 +79,7 @@ export const CHANNELS = {
   podcastExportOpml: 'podcast:export-opml',
   podcastChanged: 'podcast:changed',
 
+  downloadCancel: 'download:cancel',
   downloadAdd: 'download:add',
   downloadRemove: 'download:remove',
   downloadList: 'download:list',

@@ -170,6 +170,8 @@ const bridge: StatocystBridge = {
       >,
     encryptionAvailable: () =>
       ipcRenderer.invoke(CHANNELS.jellyfinEncryptionAvailable) as Promise<boolean>,
+    instantMix: (serverId: string, itemId: string) =>
+      ipcRenderer.invoke(CHANNELS.jellyfinInstantMix, serverId, itemId) as Promise<string[]>,
     exportSession: (serverId: string) =>
       ipcRenderer.invoke(CHANNELS.jellyfinExportSession, serverId) as Promise<JellyfinResult<JellyfinSessionExport>>,
     importSession: (serverId: string, session: JellyfinSessionImport) =>
@@ -263,6 +265,7 @@ const bridge: StatocystBridge = {
       subscribe<PodcastChangeEvent>(CHANNELS.podcastChanged, listener),
   },
   downloads: {
+    cancelDownload: (trackId: string) => ipcRenderer.invoke(CHANNELS.downloadCancel, trackId) as Promise<void>,
     download: (trackId: string, profile?: DownloadProfile, variant?: PodcastDownloadVariant) =>
       ipcRenderer.invoke(CHANNELS.downloadAdd, trackId, variant, profile) as Promise<
         Result<DownloadSummary>

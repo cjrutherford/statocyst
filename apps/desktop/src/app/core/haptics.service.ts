@@ -5,7 +5,7 @@ import { SettingsStore } from './settings.store';
 type HapticKind = 'light' | 'medium' | 'selection';
 
 /**
- * Native-only tactile feedback. Does nothing on desktop or the web, when the user turned
+ * Tactile feedback when available. Does nothing when the user turned
  * "Haptic feedback" off, or when the plugin is unavailable.
  */
 @Injectable({ providedIn: 'root' })
@@ -28,8 +28,12 @@ export class HapticsService {
   }
 
   private fire(kind: HapticKind): void {
-    // Checked first so desktop never touches settings or loads the plugin.
-    if (!isNativePlatform()) return;
+    if (!isNativePlatform()) {
+      if (typeof navigator !== 'undefined' && navigator.vibrate && this.injector.get(SettingsStore).settings().hapticFeedback !== false) {
+        navigator.vibrate(kind === 'medium' ? 24 : kind === 'light' ? 12 : 6);
+      }
+      return;
+    }
     if (this.injector.get(SettingsStore).settings().hapticFeedback === false) return;
     void import('@capacitor/haptics')
       .then(({ Haptics, ImpactStyle }) => {
