@@ -1233,7 +1233,11 @@ export class CapacitorBridge {
       title: String(raw['title'] ?? 'Untitled'),
       artist: String(raw['artist'] ?? 'Unknown artist'),
       album: String(raw['album'] ?? 'Unknown album'),
-      albumId: typeof raw['albumId'] === 'string' ? raw['albumId'] : null,
+      // Android stores the artwork target in albumId, including the track itself
+      // when Jellyfin has no matching album. Keep that fallback out of album keys.
+      albumId: typeof raw['albumId'] === 'string' && raw['albumId'] !== raw['jellyfinItemId']
+        ? raw['albumId'] : null,
+      jellyfinItemId: typeof raw['jellyfinItemId'] === 'string' ? raw['jellyfinItemId'] : null,
       jellyfinServerId: typeof raw['jellyfinServerId'] === 'string' ? raw['jellyfinServerId'] : null,
       albumArtist: String(raw['albumArtist'] ?? raw['artist'] ?? 'Unknown artist'),
       durationMs: Number(raw['durationMs'] ?? 0),

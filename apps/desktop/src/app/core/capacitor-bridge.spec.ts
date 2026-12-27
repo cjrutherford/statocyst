@@ -1,3 +1,4 @@
+import { albumKey } from '@statocyst/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CapacitorBridge } from './capacitor-bridge';
 
@@ -48,6 +49,22 @@ const server = (over: object = {}) => ({
   id: 'jf1', jellyfinId: 'jf1', url: 'https://jf.example', name: 'JF', connected: true, userName: 'amy', ...over,
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+it('groups Android track artwork fallbacks by tags while preserving real Jellyfin album IDs', async () => {
+  const { native } = install();
+  native.plugin.listTracks = async () => ({
+    tracks: ['first', 'second', 'third'].map(item => ({
+      id: 'jf-' + item, sourceKind: 'jellyfin', jellyfinServerId: 'home', jellyfinItemId: item,
+      artist: 'Band', album: 'Record', albumId: item === 'third' ? 'edition' : item,
+      artworkUrl: 'https://localhost/art/' + item,
+    })),
+  });
+  const [first, second, third] = await new CapacitorBridge().listTracks();
+  expect(first).toMatchObject({ albumId: null, jellyfinItemId: 'first', artworkUrl: 'https://localhost/art/first' });
+  expect(albumKey(first)).toBe(albumKey(second));
+  expect(third.albumId).toBe('edition');
+  expect(albumKey(first)).not.toBe(albumKey(third));
+});
 
 describe('CapacitorBridge Jellyfin session storage', () => {
   beforeEach(() => vi.restoreAllMocks());
