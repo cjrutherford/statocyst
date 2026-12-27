@@ -72,8 +72,16 @@ export class WebBridge extends CapacitorBridge {
     } as typeof this.jellyfin;
 
     // The renderer persists the queue and can abort the active fetch or conversion.
-    Object.defineProperty(this.downloads, 'cancelDownload', { value: async (trackId: string) =>
-      (window.Capacitor?.Plugins?.['Statocyst'] as ReturnType<typeof createWebPlugin>).cancelDownload(trackId) });
+    const plugin = window.Capacitor?.Plugins?.['Statocyst'] as ReturnType<typeof createWebPlugin>;
+    this.downloads.download = async (trackId, profile, variant) => {
+      try {
+        const pin = await plugin.downloadTrack({ trackId, profile, variant }, () => this.settings.get());
+        return { ok: true, value: { trackId, sizeBytes: pin.sizeBytes, sha256: pin.sha256, verified: pin.verified } };
+      } catch (error) {
+        return { ok: false, error: { code: 'INTERNAL_ERROR', message: String(error) } };
+      }
+    };
+    Object.defineProperty(this.downloads, 'cancelDownload', { value: async (trackId: string) => plugin.cancelDownload(trackId) });
     for (const name of ['enqueue', 'cancelQueue', 'retryFailed', 'dismissQueue', 'queue', 'onQueue']) {
       Object.defineProperty(this.downloads, name, { value: undefined });
     }

@@ -257,3 +257,41 @@ it('uses the selected Jellyfin session for Instant Mix without putting its token
   expect(url).toBe('https://jf.example.com/Items/a/InstantMix?userId=user&limit=100');
   expect(new Headers(init?.headers).get('authorization')).toContain('Token="secret"');
 });
+
+it.each(['settings', 'URL', 'catalog', 'storage'])('cancels before fetching while awaiting %s', async stage => {
+  const { plugin, catalog, fetch } = setup(() => new Response('media', { headers: { 'Content-Type': 'audio/mpeg' } }));
+  const trackId = 'jf-cancel';
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let reached!: () => void;
+  const ready = new Promise<void>(resolve => { reached = resolve; });
+  const delay = async () => { reached(); await gate; };
+  const url = 'https://jf.example.com/media';
+  if (stage === 'URL') vi.spyOn(plugin, 'remoteUrl').mockImplementationOnce(async () => {
+    await delay();
+    return { url, local: false };
+  });
+  if (stage === 'catalog') vi.spyOn(catalog, 'keys').mockImplementationOnce(async () => {
+    await delay();
+    return [];
+  });
+  if (stage === 'storage') vi.stubGlobal('navigator', { storage: { estimate: delay } });
+  try {
+    const request = stage === 'settings' || stage === 'URL'
+      ? plugin.downloadTrack({ trackId }, async () => {
+          if (stage === 'settings') await delay();
+          return { downloadQuality: 'original', downloadQuotaBytes: 0 };
+        })
+      : plugin.pin(trackId, url, 'original', 'audio', 'original');
+    await ready;
+    plugin.cancelDownload(trackId);
+    release();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await catalog.get('pin:' + trackId)).toBeUndefined();
+    // A cancelled attempt must release its registration for an explicit retry.
+    await expect(plugin.pin(trackId, url, 'original', 'audio', 'original')).resolves.toMatchObject({ verified: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

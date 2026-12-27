@@ -24,6 +24,14 @@ async function digest(blob: Blob) {
 
 export function webMedia({ catalog, fetch }: WebPluginDeps) {
   const controllers = new Map<string, AbortController>();
+  async function withDownload<T>(trackId: string, work: (controller: AbortController) => Promise<T>) {
+    if (controllers.has(trackId)) throw new Error('Download already in progress.');
+    const controller = new AbortController();
+    controllers.set(trackId, controller);
+    try { return await work(controller); }
+    finally { controllers.delete(trackId); }
+  }
+
   let report: ((data: import('@statocyst/contracts').DownloadProgress) => void) | undefined;
   const urls = new Map<string, string>();
   function objectUrl(key: string, file: Blob) {
@@ -80,6 +88,7 @@ export function webMedia({ catalog, fetch }: WebPluginDeps) {
     return { downloads };
   }
   return {
+    withDownload,
     addListener(name: string, callback: typeof report) {
       if (name === 'downloadProgress') report = callback;
     },
@@ -110,15 +119,18 @@ export function webMedia({ catalog, fetch }: WebPluginDeps) {
       return { count: downloads.length, totalBytes: downloads.reduce((sum, item) => sum + item.sizeBytes, 0) };
     },
     removeDownload: ({ trackId }: { trackId: string }) => remove('pin:' + trackId),
-    async pin(trackId: string, url: string, variant: PodcastDownloadVariant, form: 'audio' | 'video', profile: DownloadProfile, quotaBytes = 0) {
+    async pin(trackId: string, url: string, variant: PodcastDownloadVariant, form: 'audio' | 'video', profile: DownloadProfile, quotaBytes = 0,
+      controller?: AbortController): Promise<DownloadView> {
+      if (!controller) return withDownload(trackId, active => this.pin(trackId, url, variant, form, profile, quotaBytes, active));
+      controller.signal.throwIfAborted();
       const { downloads } = await listDownloads();
+      controller.signal.throwIfAborted();
       const used = downloads.reduce((sum, d) => sum + (d.trackId === trackId ? 0 : d.sizeBytes), 0);
       const storage = await globalThis.navigator?.storage?.estimate?.().catch(() => undefined);
+      controller.signal.throwIfAborted();
       const free = storage?.quota ? storage.quota - (storage.usage ?? 0) : Infinity;
       const remaining = (quotaBytes || Math.min(10 * 1024 ** 3, (free + used) / 4)) - used;
       if (remaining <= 0) throw new Error('Offline limit reached. Remove downloads or raise the limit in Settings.');
-      const controller = new AbortController();
-      controllers.set(trackId, controller);
       const abortStall = () => controller.abort(new Error('Download stalled'));
       let stall = setTimeout(abortStall, 45000);
       try {
@@ -172,7 +184,7 @@ export function webMedia({ catalog, fetch }: WebPluginDeps) {
         if (old) URL.revokeObjectURL(old);
         urls.delete(info.localPath);
         return info;
-      } finally { clearTimeout(stall); controllers.delete(trackId); }
+      } finally { clearTimeout(stall); }
     },
   };
 }
